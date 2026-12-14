@@ -42,6 +42,7 @@ class Settings(BaseSettings):
     gemini_model: str = "gemini-4-hydrogen"
     gemini_classifier_model: str = "gemini-3.5-flash-lite"
     gemini_image_model: str = "gemini-nano-banana-2.1"
+    pexels_api_key: str = ""
     llm_fallback_base_url: str = ""
     llm_fallback_api_key: str = ""
     llm_fallback_model: str = "auto"

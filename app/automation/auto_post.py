@@ -1,6 +1,7 @@
 """Scheduled Facebook auto-posting with owner approval, retries, and deduplication."""
 
 import asyncio
+import inspect
 import logging
 from datetime import UTC, date, datetime, time
 from pathlib import Path
@@ -88,34 +89,40 @@ DEFAULT_CAPTIONS: dict[str, str] = {
 
 PRELAUNCH_CAPTIONS: dict[str, str] = {
     "Traditional Ghani Production": (
-        "আসছে তাকওয়া মশলা বাজার! কাঠের ঘানিতে প্রথম চাপে ভাঙানো ১০০% খাঁটি দেশি সরিষার তেল নিয়ে "
-        "আমরা খুব শীঘ্রই যাত্রা শুরু করছি। আগেভাগে প্রি-অর্ডার বা আপডেট পেতে ইনবক্সে 'আগ্রহী' লিখুন।\n"
-        "#তাকওয়া_মশলা_বাজার #আসন্ন_লঞ্চ #খাঁটি_সরিষার_তেল #ঈশ্বরদী"
+        "কাঠের ঘানিতে প্রথম চাপে ভাঙানো খাঁটি দেশি সরিষার তেলের ঝাঁঝ আর স্বাদই আলাদা। "
+        "খুব শীঘ্রই ঈশ্বরদী থেকে আসছে তাকওয়া মশলা বাজার! খাঁটি তেল নিয়ে আপনার কী মতামত? "
+        "পেজটি ফলো করে সাথে থাকলে খুব খুশি হব।\n"
+        "#তাকওয়া_মশলা_বাজার #খাঁটি_সরিষার_তেল"
     ),
     "Mustard Oil Quality": (
-        "খাঁটি সরিষার তেল চেনার আসল উপায় হলো এর প্রাকৃতিক ঝাঁঝ ও প্রথম চাপের বিশুদ্ধতা। "
-        "তাকওয়া মশলা বাজার আগামী কয়েক মাসের মধ্যে আসছে ঈশ্বরদী, পাবনা থেকে সারা বাংলাদেশে। "
-        "লঞ্চের সাথে সাথে প্রি-অর্ডার করতে পেজে ফলো দিয়ে রাখুন।"
+        "আচ্ছা বলুন তো, রান্নাঘরে আসল সরিষার তেল চেনার সবচেয়ে সহজ উপায় কোনটা? "
+        "খুব শীঘ্রই আসছে তাকওয়া মশলা বাজার—আপনাদের মতামত ও অভিজ্ঞতা কমেন্টে জানান, আর পেজটি ফলো করে পাশে থাকুন।\n"
+        "#তাকওয়া_মশলা_বাজার #খাঁটি_খাবার"
     ),
     "Spice Purity": (
-        "কোনো বাড়তি রং বা ভেজাল ছাড়াই খাঁটি হলুদ ও মরিচের গুঁড়া পৌঁছে দিতে প্রস্তুত হচ্ছে "
-        "তাকওয়া মশলা বাজার। খুব শীঘ্রই আমাদের নিয়মিত ডেলিভারি শুরু হবে ইনশাআল্লাহ।"
+        "কোনো বাড়তি রং বা ভেজাল ছাড়াই খাঁটি হলুদ ও মরিচের গুঁড়ার আসল ঘ্রাণ কেমন হওয়া উচিত, তা নিয়ে আমরা কাজ করছি। "
+        "আমরা খুব শীঘ্রই আসছি! পরিবারের সুস্থতার কথা ভেবে লেখাটি শেয়ার ও পেজ ফলো করে রাখুন।\n"
+        "#তাকওয়া_মশলা_বাজার #খাঁটি_মশলা"
     ),
     "Product Information": (
-        "আমাদের আসন্ন প্যাকসমূহ: দেশি ঘানির সরিষার তেল (১, ২ ও ৫ লিটার) এবং খাঁটি হলুদ-মরিচ গুঁড়া। "
-        "ব্যবসা চালুর দিন থেকেই সবার আগে পণ্য পেতে মেসেঞ্জারে আপনার ঠিকানা দিয়ে প্রি-অর্ডার বুকিং রাখতে পারেন।"
+        "দেশি কাঠের ঘানির সরিষার তেল আর খাঁটি হলুদ-মরিচ গুঁড়া—আপনার পরিবারের জন্য কোন সাইজের প্যাক সবচেয়ে সুবিধাজনক হবে বলে মনে করেন? "
+        "কমেন্টে আপনার মূল্যবান মতামত জানান, খুব শীঘ্রই আসছি আমরা!\n"
+        "#তাকওয়া_মশলা_বাজার #ঈশ্বরদী"
     ),
     "Customer Education": (
-        "ভালো সরিষার তেলের দাম নির্ভর করে খাঁটি দেশি সরিষার দানা ও ঘানির মানের উপর। "
-        "স্বচ্ছতা ও শতভাগ বিশুদ্ধতার প্রতিশ্রুতি নিয়ে শীঘ্রই আসছে তাকওয়া মশলা বাজার।"
+        "বাজারের ভিড়ে খাঁটি মশলা ও ঘানির তেল চিনে নেওয়া সত্যিই কঠিন। আপনি কেনার সময় কোন বিষয়টা আগে দেখেন? "
+        "আপনাদের মতামত আমাদের পথচলায় অনেক গুরুত্বপূর্ণ। নতুন আপডেট পেতে পেজটি ফলো করে রাখুন।\n"
+        "#তাকওয়া_মশলা_বাজার #সচেতনতা"
     ),
     "Seasonal Offers": (
-        "প্রস্তুতি চলছে! তাকওয়া মশলা বাজারের প্রথম ব্যাচের ঘানির সরিষার তেল ও মশলার প্রি-বুকিং তালিকা "
-        "তৈরি হচ্ছে। কোনো অগ্রিম ছাড়াই প্রি-বুকিং দিতে ইনবক্স করুন।"
+        "গ্রামীণ ঐতিহ্যের কাঠের ঘানির কাজ ও খাঁটি মশলা তৈরির প্রস্তুতি চলছে জোরেশোরে। "
+        "খুব শীঘ্রই তাকওয়া মশলা বাজার আসছে আপনাদের রান্নাঘরে! কেমন আশা করেন আমাদের কাছে, কমেন্টে জানান।\n"
+        "#তাকওয়া_মশলা_বাজার #দেশি_ঐতিহ্য"
     ),
     "Business Updates": (
-        "তাকওয়া মশলা বাজার — খুব শীঘ্রই ঈশ্বরদী, পাবনা থেকে সারা বাংলাদেশে ক্যাশ অন ডেলিভারি সেবা "
-        "নিয়ে আসছে। আমাদের নতুন আপডেট পেতে পেজটি ফলো করে সাথে থাকুন।"
+        "তাকওয়া মশলা বাজার — খাঁটি ও ভেজালমুক্ত পণ্যের প্রতিশ্রুতি নিয়ে খুব শীঘ্রই আসছে। "
+        "আমাদের মানোন্নয়নে আপনার যেকোনো পরামর্শ বা মতামত আমাদের কাছে অনেক গুরুত্বপূর্ণ। পেজটি ফলো দিয়ে সাথেই থাকুন।\n"
+        "#তাকওয়া_মশলা_বাজার #খাঁটি_ঘানির_তেল"
     ),
 }
 
@@ -123,20 +130,20 @@ DEFAULT_REEL_SCRIPTS: tuple[str, ...] = (
     (
         "🎬 বিকালের রিলস স্ক্রিপ্ট (১৫ সেকেন্ড):\n"
         "• দৃশ্য ১ (০-৪ সেকেন্ড): কাঠের ঘানি ঘুরছে ও সোনালি খাঁটি সরিষার তেল গড়িয়ে পড়ছে (ক্লোজআপ)।\n"
-        "• দৃশ্য ২ (৪-১০ সেকেন্ড): ভয়েসওভার — 'বাজারের ভেজাল তেল নয়, পরিবারের সুস্থতার জন্য খুব শীঘ্রই "
-        "আসছে তাকওয়া মশলা বাজারের খাঁটি ঘানির সরিষার তেল!'\n"
-        "• দৃশ্য ৩ (১০-১৫ সেকেন্ড): প্যাকিং ও টেক্সট কার্ড — 'আসন্ন লঞ্চ | প্রি-অর্ডারের জন্য ইনবক্স করুন'।\n"
+        "• দৃশ্য ২ (৪-১০ সেকেন্ড): ভয়েসওভার — 'পরিবারের সুস্থতার কথা ভেবে খাঁটি ঘানির সরিষার তেল নিয়ে "
+        "খুব শীঘ্রই আসছে তাকওয়া মশলা বাজার!'\n"
+        "• দৃশ্য ৩ (১০-১৫ সেকেন্ড): প্যাকিং ও টেক্সট কার্ড — 'খুব শীঘ্রই আসছি | আপনার মতামত কমেন্টে জানান'।\n"
         "📝 ক্যাপশন: খুব শীঘ্রই আসছে ১০০% খাঁটি কাঠের ঘানির সরিষার তেল! "
-        "প্রি-বুকিং করতে ইনবক্স করুন। #Reels #TaqwaMasalaBazar"
+        "আপনার মতামত কমেন্টে জানান ও পেজটি ফলো করে রাখুন। #Reels #TaqwaMasalaBazar"
     ),
     (
         "🎬 বিকালের রিলস স্ক্রিপ্ট (১৫ সেকেন্ড):\n"
         "• দৃশ্য ১ (০-৫ সেকেন্ড): শুকনো লাল মরিচ ও কাঁচা হলুদ রোদে শুকানো ও গুঁড়া করার দৃশ্য।\n"
-        "• দৃশ্য ২ (৫-১১ সেকেন্ড): ভয়েসওভার — 'কোনো বাড়তি রং বা কেমিক্যাল ছাড়াই শতভাগ বিশুদ্ধ মশলা নিয়ে "
-        "ঈশ্বরদী থেকে আসছে তাকওয়া মশলা বাজার।'\n"
-        "• দৃশ্য ৩ (১১-১৫ সেকেন্ড): পেজ লোগো + '+880 1764-764129'। টেক্সট: 'শীঘ্রই আসছে'। \n"
-        "📝 ক্যাপশন: ভেজালমুক্ত খাঁটি হলুদ-মরিচের প্রতিশ্রুতি নিয়ে আসছে তাকওয়া মশলা বাজার। "
-        "পেজ ফলো করে রাখুন! #খাঁটি_মশলা #ঈশ্বরদী"
+        "• দৃশ্য ২ (৫-১১ সেকেন্ড): ভয়েসওভার — 'কোনো বাড়তি রং বা ভেজাল ছাড়াই খাঁটি মশলা নিয়ে "
+        "খুব শীঘ্রই আসছে তাকওয়া মশলা বাজার।'\n"
+        "• দৃশ্য ৩ (১১-১৫ সেকেন্ড): পেজ লোগো। টেক্সট: 'আপনার মতামতই আমাদের অনুপ্রেরণা — পেজ ফলো করুন'। \n"
+        "📝 ক্যাপশন: ভেজালমুক্ত খাঁটি হলুদ-মরিচ নিয়ে খুব শীঘ্রই আসছি। "
+        "আপনি কেমন মশলা চান কমেন্টে জানান ও পেজটি ফলো করে রাখুন! #খাঁটি_মশলা #তাকওয়া_মশলা_বাজার"
     ),
 )
 
@@ -153,6 +160,22 @@ PHOTO_THEMES: dict[str, tuple[str, str]] = {
     "03_ghani_craft": (
         "Traditional Ghani Production",
         "কাঠের ঘানিতে ধীরে ধীরে ঠান্ডা চাপে তেল ভাঙানোর গ্রামীণ ঐতিহ্য ও পরিশ্রমের গল্প",
+    ),
+    "04_turmeric_chili": (
+        "Spice Purity",
+        "মাটির বাটিতে রাখা খাঁটি হলুদ ও শুকনা লাল মরিচ গুঁড়ার রং ও ভেজালমুক্ত মানের গল্প",
+    ),
+    "05_glass_bottles_oil": (
+        "Product Information",
+        "কাঁচের বোতলে সংরক্ষিত খাঁটি ঘানির সরিষার তেল ও বাছাই করা সরিষার দানার পরিচিতি",
+    ),
+    "06_rural_kitchen_cooking": (
+        "Customer Education",
+        "বাঙালি রান্নাঘরে খাঁটি সরিষার তেলের ঝাঁঝ, স্বাদ ও স্বাস্থ্যকর রান্নার ঘরোয়া অভিজ্ঞতা",
+    ),
+    "07_mustard_harvest": (
+        "Seasonal Offers",
+        "সরিষা ক্ষেত ও বাঁশের কুলায় বাছাই করা সোনালি সরিষার দানা থেকে তেল তৈরির প্রস্তুতির গল্প",
     ),
 }
 
@@ -295,11 +318,13 @@ class GeminiContentGenerator:
         slot: str = "morning",
         recent_captions: list[str] | None = None,
         photo_focus: str | None = None,
+        page_insights_summary: str | None = None,
     ) -> str:
         status_note = (
-            "ব্যবসা এখনো পুরোপুরি চালু হয়নি—আগামী কয়েক মাসের মধ্যে শুরু হবে। তাই কখনোই বলবে না "
-            "'এখনই স্টকে আছে'; বরং সহজভাবে জানাবে প্রস্তুতি চলছে, আর কেউ চাইলে আগে থেকে প্রি-অর্ডার বা "
-            "নক দিয়ে রাখতে পারে।"
+            "ব্যবসা এখনো পুরোপুরি বিক্রি/ডেলিভারি শুরু করেনি। কঠোর নিয়ম: কখনোই বলবে না কয় মাস পর শুরু হবে "
+            "(৫-৬ মাস বা কয়েক মাস উল্লেখ করবে না), এবং কখনোই এখন কোনো অর্ডার বা প্রি-অর্ডার নেওয়ার কথা বলবে না। "
+            "শুধু বলবে আমরা খুব শীঘ্রই আসছি, ক্রেতাদের সাথে ঘরোয়াভাবে আলোচনা করবে আর জানাবে তাদের মতামত ও "
+            "পরামর্শ আমাদের কাছে অনেক গুরুত্বপূর্ণ।"
             if launch_mode == "prelaunch"
             else "পণ্য এখন নিয়মিত স্টকে আছে ও সারা দেশে ক্যাশ অন ডেলিভারি দেওয়া হচ্ছে।"
         )
@@ -313,19 +338,27 @@ class GeminiContentGenerator:
                 "(সম্পূর্ণ নতুন বিষয় ও ভিন্ন শুরু হতে হবে):\n"
                 f"{snippets}\n"
             )
+        insights_block = ""
+        if page_insights_summary:
+            insights_block = (
+                "\nফেসবুক পেজের সাম্প্রতিক এনগেজমেন্ট বিশ্লেষণ (যে পোস্টগুলোতে মানুষ বেশি লাইক, কমেন্ট ও শেয়ার করেছে):\n"
+                f"{page_insights_summary}\n"
+                "এই বিশ্লেষণ থেকে বোঝো পাঠকরা কী পছন্দ করছে, আর সে অনুযায়ী রিচ, কমেন্ট ও শেয়ার বাড়ানোর উপযোগী বিষয় বাছো।\n"
+            )
         prompt = (
             "তুমি 'তাকওয়া মশলা বাজার' (ঈশ্বরদী, পাবনা)-এর প্রতিষ্ঠাতা হিসেবে নিজেই ফেসবুকে লিখছ।\n"
             f"সময় ও ধরন: {time_context} | ছবির বিষয়: {focus_note}\n"
             f"বাস্তব অবস্থা: {status_note}\n"
+            f"{insights_block}"
             f"{avoid_block}\n"
             "কঠোর লেখার নিয়ম (AI ভাব একদম বাদ দাও):\n"
-            "১. সাধারণ মানুষ ফেসবুকে যেভাবে নিজের ছোট ব্যবসা বা ঘানির কথা মনের মতো সহজ বাংলায় লেখে, "
-            "ঠিক সেভাবে ২ থেকে ৪ ছোট লাইনে লেখো।\n"
+            "১. সাধারণ মানুষ ফেসবুকে যেভাবে নিজের ঘানির তেল ও মশলার কথা মনের মতো সহজ বাংলায় লেখে, "
+            "ঠিক সেভাবে ২ থেকে ৪ ছোট লাইনে লেখো—যাতে পড়লে মানুষের নিজের লেখা মনে হয়।\n"
             "২. কোনো Markdown (**বোল্ড**, ###), 'অবশ্যই!', 'এক নতুন যাত্রা', রোবটিক বিজ্ঞাপনী শব্দ বা "
             "গাদাখানেক ইমোজি দেবে না (সর্বোচ্চ ০ বা ১টি সাধারণ ইমোজি)।\n"
-            "৩. পাঠককে এনগেজ রাখতে ও পেজের ফলোয়ার বাড়াতে শেষে একদম স্বাভাবিক ও ভদ্রভাবে ছোট্ট একটি "
-            "প্রশ্ন রাখো (যাতে মানুষ কমেন্ট করে), আর চাইলে প্রিয়জনের সাথে শেয়ার বা নিয়মিত আপডেটের জন্য "
-            "পেজটি ফলো করে রাখার কথা সহজভাবে উল্লেখ করো। শেষে মাত্র ১–২টি সহজ হ্যাশট্যাগ দাও।"
+            "৩. মূল লক্ষ্য হলো পেজের রিচ, পরিচিতি ও ফলোয়ার বাড়ানো: তাই শেষে পাঠকদের মতামত জানতে চেয়ে "
+            "স্বাভাবিক ও মন ছুঁয়ে যাওয়া ছোট্ট একটি প্রশ্ন রাখো (যাতে মানুষ কমেন্ট করে ও আলোচনায় জড়ায়), "
+            "এবং প্রিয়জনদের মাঝে পেজটি শেয়ার ও ফলো দিয়ে পাশে থাকতে আন্তরিকভাবে অনুরোধ করো। শেষে মাত্র ১–২টি সহজ হ্যাশট্যাগ দাও।"
         )
         try:
             text = await self._generate_text(prompt)
@@ -334,19 +367,31 @@ class GeminiContentGenerator:
             logger.warning("Gemini caption fallback for %s: %s", category, exc)
             return generate_factual_caption(category, launch_mode=launch_mode)
 
-    async def generate_afternoon_reel(self, *, topic_seed: int, launch_mode: str) -> str:
+    async def generate_afternoon_reel(
+        self,
+        *,
+        topic_seed: int,
+        launch_mode: str,
+        page_insights_summary: str | None = None,
+    ) -> str:
         status_note = (
-            "প্রি-লঞ্চ অবস্থা: ব্যবসা সামনে আসছে, ক্রেতা চাইলে প্রি-অর্ডার/ফলো রাখতে পারবে।"
+            "প্রি-লঞ্চ অবস্থা: ব্যবসা খুব শীঘ্রই আসছে—কয় মাস পর তা বলবেন না এবং এখন কোনো অর্ডার বা প্রি-অর্ডার "
+            "নেওয়ার কথা লিখবেন না; শুধু দর্শকদের মতামত চাইবেন এবং পেজ ফলো ও শেয়ার করতে বলবেন।"
             if launch_mode == "prelaunch"
             else "লাইভ অবস্থা: এখন অর্ডার নেওয়া হচ্ছে।"
         )
+        insights_note = (
+            f"\nপেজের শীর্ষ এনগেজড পোস্টের ধরন:\n{page_insights_summary}\n"
+            if page_insights_summary
+            else ""
+        )
         prompt = (
             f"তুমি 'তাকওয়া মশলা বাজার' (ঈশ্বরদী, পাবনা)-এর শর্ট ফেসবুক রিলস (১৫ সেকেন্ড) স্ক্রিপ্ট লেখক।\n"
-            f"অবস্থা: {status_note}\n"
-            "বিকালের জন্য একটি ১৫ সেকেন্ডের ছোট রিলস ভিডিও প্ল্যান তৈরি করো:\n"
+            f"অবস্থা: {status_note}{insights_note}\n"
+            "বিকালের জন্য রিচ ও শেয়ার বাড়ানোর উপযোগী একটি ১৫ সেকেন্ডের ছোট রিলস ভিডিও প্ল্যান তৈরি করো:\n"
             "১. ৩টি ছোট দৃশ্য (০-৫, ৫-১০, ১০-১৫ সেকেন্ড)\n"
-            "২. সংক্ষিপ্ত বাংলা ভয়েসওভার\n"
-            "৩. রেডি বাংলা ক্যাপশন ও হ্যাশট্যাগ।"
+            "২. স্বাভাবিক মানবিক বাংলা ভয়েসওভার\n"
+            "৩. কমেন্ট ও ফলোয়ার বাড়ানোর উপযোগী রেডি বাংলা ক্যাপশন ও ১-২টি হ্যাশট্যাগ।"
         )
         try:
             return await self._generate_text(prompt)
@@ -596,7 +641,7 @@ class AutoPostAutomation:
                 except Exception as exc:
                     logger.warning("Daily AI image unavailable (%s); posting text-only.", exc)
 
-            # 2. Fetch recent captions to guarantee zero repetition
+            # 2. Fetch recent captions + live Page engagement insights for organic reach growth
             async with self._session_factory() as session:
                 recent_rows = (
                     await session.execute(
@@ -607,14 +652,30 @@ class AutoPostAutomation:
                 ).scalars().all()
             recent_captions = [str(c) for c in recent_rows if c]
 
+            page_insights_summary: str | None = None
+            insights_fn = getattr(self._meta, "fetch_page_engagement_insights", None)
+            if callable(insights_fn):
+                try:
+                    insights_data = await insights_fn(post_limit=10)
+                    page_insights_summary = (
+                        str(insights_data.get("summary_text") or "").strip() or None
+                    )
+                except Exception as exc:
+                    logger.warning("Page engagement insights check skipped: %s", exc)
+
             if self._content_gen is not None:
-                morning_caption = await self._content_gen.generate_morning_caption(
-                    category=category,
-                    launch_mode=launch_mode,
-                    slot=slot,
-                    recent_captions=recent_captions,
-                    photo_focus=photo_focus,
-                )
+                kwargs: dict[str, Any] = {
+                    "category": category,
+                    "launch_mode": launch_mode,
+                    "slot": slot,
+                    "recent_captions": recent_captions,
+                    "photo_focus": photo_focus,
+                }
+                if "page_insights_summary" in inspect.signature(
+                    self._content_gen.generate_morning_caption
+                ).parameters:
+                    kwargs["page_insights_summary"] = page_insights_summary
+                morning_caption = await self._content_gen.generate_morning_caption(**kwargs)
             else:
                 morning_caption = generate_factual_caption(category, launch_mode=launch_mode)
 
@@ -644,10 +705,25 @@ class AutoPostAutomation:
 
             if existing_reel is None:
                 if self._content_gen is not None:
-                    reel_caption = await self._content_gen.generate_afternoon_reel(
-                        topic_seed=dhaka_today.toordinal(),
-                        launch_mode=launch_mode,
-                    )
+                    reel_kwargs: dict[str, Any] = {
+                        "topic_seed": dhaka_today.toordinal(),
+                        "launch_mode": launch_mode,
+                    }
+                    if "page_insights_summary" in inspect.signature(
+                        self._content_gen.generate_afternoon_reel
+                    ).parameters:
+                        reel_insights_summary = None
+                        insights_fn = getattr(self._meta, "fetch_page_engagement_insights", None)
+                        if callable(insights_fn):
+                            try:
+                                idata = await insights_fn(post_limit=10)
+                                reel_insights_summary = (
+                                    str(idata.get("summary_text") or "").strip() or None
+                                )
+                            except Exception:
+                                reel_insights_summary = None
+                        reel_kwargs["page_insights_summary"] = reel_insights_summary
+                    reel_caption = await self._content_gen.generate_afternoon_reel(**reel_kwargs)
                 else:
                     reel_caption = DEFAULT_REEL_SCRIPTS[
                         dhaka_today.toordinal() % len(DEFAULT_REEL_SCRIPTS)

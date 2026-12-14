@@ -264,9 +264,10 @@ class AgentToolkit:
         }
         if mode == "prelaunch":
             result["note"] = (
-                "Pre-launch mode active: regular ready stock is NOT available yet "
-                "(launching in a few months). Share this as upcoming launch price and offer "
-                "a COD pre-order booking only if the customer wants to reserve early."
+                "Pre-launch mode active: ready stock is NOT available yet and NO orders are being "
+                "taken right now (do NOT disclose any month count; say we are launching very soon). "
+                "Share this only as reference price, converse warmly like a human, and ask for "
+                "their valuable feedback/opinion."
             )
         return result
 
@@ -292,8 +293,9 @@ class AgentToolkit:
                 "is_available": False,
                 "available_quantity": 0,
                 "note": (
-                    "Business launches in a few months; no ready stock is on hand right now. "
-                    "Do NOT claim ready stock—explain upcoming launch and offer pre-order booking."
+                    "We are launching very soon; do NOT disclose how many months away and do NOT "
+                    "take or confirm any order right now. Discuss warmly, say their opinion is "
+                    "very important to us, and invite them to follow the Page."
                 ),
             }
         return {

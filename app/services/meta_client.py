@@ -261,6 +261,48 @@ class HttpMetaGraphClient:
                 )
         return results
 
+    async def fetch_page_engagement_insights(self, *, post_limit: int = 10) -> dict[str, Any]:
+        """Analyze recent Page posts by reactions, comments, and shares for growth optimization."""
+        url = f"{self._base_url}/{self._page_id}/posts"
+        params = {
+            "fields": "id,message,created_time,likes.summary(true),comments.summary(true),shares",
+            "limit": post_limit,
+        }
+        try:
+            async with httpx.AsyncClient(timeout=self._timeout) as client:
+                resp = await client.get(url, params=params, headers=self._headers())
+            if resp.status_code >= 400:
+                return {"summary_text": "", "top_posts": []}
+            posts = resp.json().get("data") or []
+        except Exception:
+            return {"summary_text": "", "top_posts": []}
+
+        scored: list[dict[str, Any]] = []
+        for p in posts:
+            msg = str(p.get("message", "")).strip()
+            likes = int(((p.get("likes") or {}).get("summary") or {}).get("total_count") or 0)
+            comments = int(((p.get("comments") or {}).get("summary") or {}).get("total_count") or 0)
+            shares = int((p.get("shares") or {}).get("count") or 0)
+            score = likes + (comments * 3) + (shares * 4)
+            scored.append(
+                {
+                    "id": str(p.get("id", "")),
+                    "snippet": msg[:120],
+                    "likes": likes,
+                    "comments": comments,
+                    "shares": shares,
+                    "score": score,
+                }
+            )
+        scored.sort(key=lambda item: int(item["score"]), reverse=True)
+        top = scored[:3]
+        lines = [
+            f"- (লাইক: {p['likes']}, কমেন্ট: {p['comments']}, শেয়ার: {p['shares']}) {p['snippet']}"
+            for p in top
+            if p["snippet"]
+        ]
+        return {"summary_text": "\n".join(lines), "top_posts": top}
+
 
 class MockMetaGraphClient:
     """In-memory Meta Graph API mock enforcing identical platform constraints."""
@@ -336,3 +378,7 @@ class MockMetaGraphClient:
     ) -> list[dict[str, Any]]:
         """Return queued mock comments for local tests."""
         return list(getattr(self, "mock_recent_comments", []))
+
+    async def fetch_page_engagement_insights(self, *, post_limit: int = 10) -> dict[str, Any]:
+        """Return optional mock page engagement insights for local tests."""
+        return dict(getattr(self, "mock_page_insights", {"summary_text": "", "top_posts": []}))

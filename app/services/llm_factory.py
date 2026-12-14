@@ -120,10 +120,11 @@ def build_image_service(
     resolved_fallback = (
         fallback_client if fallback_client is not None else build_fallback_client(settings)
     )
-    if not settings.gemini_api_key and resolved_fallback is None:
+    if not settings.gemini_api_key and resolved_fallback is None and not settings.pexels_api_key:
         return MockImageService()
     return GeminiImageService(
         api_key=settings.gemini_api_key,
         model=settings.gemini_image_model,
         fallback_client=resolved_fallback,
+        pexels_api_key=settings.pexels_api_key,
     )
