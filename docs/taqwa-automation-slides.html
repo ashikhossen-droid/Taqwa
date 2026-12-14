@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+</head>
+<body class="bg-transparent text-[var(--foreground)] antialiased p-0 m-0">
+  <div class="py-2 space-y-2.5 min-w-0">
+    <!-- Top Controls Bar -->
+    <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--card-border)]">
+      <div class="flex items-center gap-2 min-w-0">
+        <span id="slide-counter" class="text-xs font-mono tabular-nums px-2 py-0.5 rounded bg-[var(--secondary)] text-[var(--secondary-foreground)]">1 / 7</span>
+        <span id="slide-badge" class="text-xs font-medium text-[var(--primary)] truncate">সারসংক্ষেপ</span>
+      </div>
+      <div class="flex items-center gap-1.5">
+        <button id="prev-btn" type="button" class="text-xs px-2.5 py-1 rounded border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] transition cursor-pointer">◀ আগেরটি</button>
+        <button id="play-btn" type="button" class="text-xs px-2.5 py-1 rounded bg-[var(--primary)] text-[var(--primary-foreground)] font-medium transition cursor-pointer">⏸ পজ</button>
+        <button id="next-btn" type="button" class="text-xs px-2.5 py-1 rounded border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] transition cursor-pointer">পরেরটি ▶</button>
+        <button id="dl-btn" type="button" class="text-xs px-2.5 py-1 rounded border border-[var(--border)] bg-[var(--secondary)] text-[var(--secondary-foreground)] hover:opacity-90 transition cursor-pointer">⬇ ডাউনলোড</button>
+      </div>
+    </div>
+
+    <!-- Slide Stage -->
+    <div id="slide-stage" class="rounded-lg border border-[var(--border)] bg-[var(--card)] p-4 min-h-[250px] flex flex-col justify-between gap-3">
+      <div>
+        <h2 id="slide-title" class="text-base font-semibold text-[var(--foreground)] mb-1.5"></h2>
+        <p id="slide-subtitle" class="text-xs text-[var(--muted-foreground)] mb-3"></p>
+        <div id="slide-body" class="space-y-2 text-xs leading-relaxed"></div>
+      </div>
+      <div id="slide-footer" class="pt-2 border-t border-[var(--card-border)] text-xs text-[var(--muted-foreground)] flex flex-wrap items-center justify-between gap-2"></div>
+    </div>
+
+    <!-- Slide Indicator Dots -->
+    <div id="dots" class="flex items-center justify-center gap-1.5 pt-0.5"></div>
+  </div>
+
+  <script>
+    const slides = [
+      {
+        badge: "১. মূল পরিচিতি",
+        title: "তাকওয়া মশলা বাজার — সম্পূর্ণ এআই অটোমেশন",
+        subtitle: "Page ID: 248750388325614 | ঈশ্বরদী, পাবনা | Antigravity ছাড়াই স্বাধীন Python সিস্টেম",
+        points: [
+          { tag: "সার্ভার ও ডেটাবেস", text: "FastAPI + SQLAlchemy ২ + SQLite WAL (১৫টি টেবিল, ৬টি পণ্যের SKU ও প্রি-লঞ্চ প্রাইস)।" },
+          { tag: "সচল ৪টি লাইভ প্রসেস", text: "uvicorn ওয়েব সার্ভার, Cloudflare HTTPS টানেল, event_worker ও scheduled_worker।" },
+          { tag: "নিরাপত্তা ও টেস্ট", text: "HMAC SHA-256 সিগনেচার যাচাই, ডুপ্লিকেট ইভেন্ট প্রোটেকশন এবং ২৮টি pytest টেস্ট পাস।" }
+        ],
+        footerLeft: "অবস্থা: প্রি-লঞ্চ মোড সক্রিয় (Pre-Order)",
+        footerRight: "স্লাইড ১/৭"
+      },
+      {
+        badge: "২. মেটা সংযোগ",
+        title: "স্থায়ী Meta টোকেন ও ওয়েববুক পাইপলাইন",
+        subtitle: "Graph API (App ID: 1176784975215882) → Cloudflare টানেল → FastAPI /webhook",
+        points: [
+          { tag: "মেয়াদহীন পেজ টোকেন", text: "ইউজার টোকেন এক্সচেঞ্জ করে expires=0 স্থায়ী পেজ টোকেন (.env) সেট করা হয়েছে।" },
+          { tag: "৯টি সক্রিয় পারমিশন", text: "pages_messaging, pages_manage_posts, pages_read_engagement, pages_manage_engagement, pages_manage_metadata ইত্যাদি।" },
+          { tag: "টানেল ব্রিজ", text: "Cloudflare Quick Tunnel আপনার লোকাল পিসিকে নিরাপদ HTTPS /webhook ইউআরএল দেয়।" }
+        ],
+        footerLeft: "সাবস্ক্রাইবড ফিল্ড: feed, messages, postbacks",
+        footerRight: "স্লাইড ২/৭"
+      },
+      {
+        badge: "৩. মেসেঞ্জার ও কমেন্ট AI",
+        title: "স্মার্ট ইনবক্স ও কমেন্ট-টু-DM অটোমেশন",
+        subtitle: "event_worker.py + Gemini 3.5 Flash Lite + যাচাইকৃত পণ্য তালিকা",
+        points: [
+          { tag: "প্রি-লঞ্চ মেসেঞ্জার AI", text: "ক্রেতাকে জানায় নিয়মিত স্টক সামনে আসছে; চাইলে নাম-ঠিকানা নিয়ে প্রি-অর্ডার বুকিং নেয়।" },
+          { tag: "কমেন্ট পোলিং ব্যাকআপ", text: "ডেভেলপমেন্ট মোডে feed ওয়েববুক মিস হলেও প্রতি ১০ সেকেন্ডে নতুন কমেন্ট ধরে রিপ্লাই দেয়।" },
+          { tag: "প্রাসঙ্গিক কমেন্ট উত্তর", text: "ক্রেতা কমেন্টে যে পণ্যের দাম বা তথ্য জানতে চান, Gemini ঠিক তারই পাবলিক + ইনবক্স উত্তর দেয়।" }
+        ],
+        footerLeft: "ডুপ্লিকেট প্রতিরোধ: processed_events টেবিল",
+        footerRight: "স্লাইড ৩/৭"
+      },
+      {
+        badge: "৪. দৈনিক অটো-পোস্ট",
+        title: "সকাল ৭:০০ ও সন্ধ্যা ৭:০০ স্বয়ংক্রিয় পোস্ট",
+        subtitle: "scheduled_worker.py (APScheduler Asia/Dhaka) + হিউম্যানাইজড লেখক",
+        points: [
+          { tag: "মানুষের মতো লেখা", text: "গত ৫টি পোস্টের লেখা মিলিয়ে একদম নতুন, সহজ-আন্তরিক বাংলায় লেখে (AI বা রোবটিক ভাব ছাড়াই)।" },
+          { tag: "ছবি ও লেখার মিল", text: "media/library/ থেকে রিয়েলিস্টিক ছবি (তেল, মশলা, কাঠের ঘানি) বেছে সেই অনুযায়ী গল্প লেখে।" },
+          { tag: "স্বয়ংক্রিয় আপলোড", text: "/approvepost চালু থাকায় অ্যাপ্রুভ ছাড়াই প্রতিদিন সকাল ৭টা ও সন্ধ্যা ৭টায় পোস্ট হয়।" }
+        ],
+        footerLeft: "আজ প্রকাশিত: কাঠের ঘানির রিয়েলিস্টিক পোস্ট",
+        footerRight: "স্লাইড ৪/৭"
+      },
+      {
+        badge: "৫. টেলিগ্রাম কন্ট্রোল",
+        title: "মোবাইল থেকে পুরো ব্যবসা নিয়ন্ত্রণ (@Taqwa_busines_bot)",
+        subtitle: "অর্ডার অ্যালার্ট + রিয়েল-টাইম কমান্ড কন্ট্রোল সেন্টার",
+        points: [
+          { tag: "তাৎক্ষণিক অ্যালার্ট", text: "মেসেঞ্জারে অর্ডার/প্রি-অর্ডার কনফার্ম হলে বা মানব সহায়তা লাগলে সাথে সাথে মেসেজ আসে।" },
+          { tag: "মোড ও পোস্ট কমান্ড", text: "/status, /orders, /draftpost, /posts, /mode preorder, /mode live" },
+          { tag: "অটো-পোস্ট সুইচ", text: "/approvepost (সকাল-সন্ধ্যা ৭টায় চালু) এবং /unapprovepost (থামাতে)।" }
+        ],
+        footerLeft: "Owner Chat ID: 8289757812",
+        footerRight: "স্লাইড ৫/৭"
+      },
+      {
+        badge: "৬. কানেকশন প্রবাহ",
+        title: "এক নজরে কোনটার সাথে কোনটা যুক্ত",
+        subtitle: "মেসেজ / কমেন্ট / পোস্ট কীভাবে একে অপরের সাথে কাজ করে",
+        points: [
+          { tag: "ক্রেতা → বট → টেলিগ্রাম", text: "ফেসবুক ইনবক্স/কমেন্ট → টানেল → FastAPI → SQLite → event_worker → Gemini → Meta রিপ্লাই + টেলিগ্রাম অ্যালার্ট।" },
+          { tag: "শিডিউলার → AI → পেজ", text: "APScheduler (৭টা/৭টা) → media/library ছবি নির্বাচন → Gemini হিউম্যানাইজড লেখা → Meta /photos পাবলিশ।" },
+          { tag: "অফলাইনে চালানো", text: "Antigravity আনইনস্টল করলেও ./scripts/start_live.sh দিয়ে পুরো সিস্টেম স্বাধীনভাবে চলবে।" }
+        ],
+        footerLeft: "প্রজেক্ট: taqwa-masala-automation",
+        footerRight: "স্লাইড ৬/৭"
+      },
+      {
+        badge: "৭. পরবর্তী ৩ ধাপ",
+        title: "ভবিষ্যতের জন্য যা যা বাকি রইল",
+        subtitle: "ব্যবসা সাধারণ সব ক্রেতার জন্য লাইভ ও পূর্ণাঙ্গ করার পরবর্তী ধাপ",
+        points: [
+          { tag: "১. Meta App Review", text: "এখন শুধু অ্যাডমিন আইডি রিপ্লাই পায়; সব সাধারণ ক্রেতার জন্য App Review দিয়ে Publish করতে হবে।" },
+          { tag: "২. Google Sheets সিঙ্ক", text: "Google Cloud-এ লগইন করে Service Account JSON বসালে দাম ও অর্ডার লাইভ Google শিটে উঠবে।" },
+          { tag: "৩. WhatsApp & Hosting", text: "ঐচ্ছিকভাবে WhatsApp Cloud API এবং ২৪/৭ চলার জন্য স্থায়ী ফ্রি টানেল/হোস্টিং যুক্ত করা।" }
+        ],
+        footerLeft: "সব ২৮টি অটো-টেস্ট পাসকৃত",
+        footerRight: "স্লাইড ৭/৭"
+      }
+    ];
+
+    let idx = 0;
+    let playing = true;
+    let timer = null;
+
+    const elCounter = document.getElementById("slide-counter");
+    const elBadge = document.getElementById("slide-badge");
+    const elTitle = document.getElementById("slide-title");
+    const elSub = document.getElementById("slide-subtitle");
+    const elBody = document.getElementById("slide-body");
+    const elFooter = document.getElementById("slide-footer");
+    const elDots = document.getElementById("dots");
+    const playBtn = document.getElementById("play-btn");
+
+    function render() {
+      const s = slides[idx];
+      elCounter.textContent = `${idx + 1} / ${slides.length}`;
+      elBadge.textContent = s.badge;
+      elTitle.textContent = s.title;
+      elSub.textContent = s.subtitle;
+      elBody.innerHTML = s.points.map(p => `
+        <div class="flex items-start gap-2 rounded border border-[var(--card-border)] bg-[var(--background)] px-2.5 py-2">
+          <span class="shrink-0 font-medium text-[var(--primary)]">${p.tag}:</span>
+          <span class="text-[var(--foreground)]">${p.text}</span>
+        </div>
+      `).join("");
+      elFooter.innerHTML = `<span>${s.footerLeft}</span><span class="font-mono">${s.footerRight}</span>`;
+
+      elDots.innerHTML = slides.map((_, i) => `
+        <button type="button" aria-label="Slide ${i+1}" data-i="${i}"
+          class="h-2 rounded-full transition-all cursor-pointer ${i === idx ? 'w-5 bg-[var(--primary)]' : 'w-2 bg-[var(--border)]'}"></button>
+      `).join("");
+      elDots.querySelectorAll("button").forEach(btn => {
+        btn.addEventListener("click", () => {
+          idx = Number(btn.dataset.i);
+          render();
+          restartTimer();
+        });
+      });
+    }
+
+    function nextSlide() {
+      idx = (idx + 1) % slides.length;
+      render();
+    }
+
+    function restartTimer() {
+      if (timer) clearInterval(timer);
+      if (playing) {
+        timer = setInterval(nextSlide, 5500);
+      }
+    }
+
+    document.getElementById("prev-btn").addEventListener("click", () => {
+      idx = (idx - 1 + slides.length) % slides.length;
+      render();
+      restartTimer();
+    });
+    document.getElementById("next-btn").addEventListener("click", () => {
+      nextSlide();
+      restartTimer();
+    });
+    playBtn.addEventListener("click", () => {
+      playing = !playing;
+      playBtn.textContent = playing ? "⏸ পজ" : "▶ রিপিট প্লে";
+      restartTimer();
+    });
+    document.getElementById("dl-btn").addEventListener("click", () => {
+      const html = "<!DOCTYPE html>\n" + document.documentElement.outerHTML;
+      const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "taqwa-automation-slides.html";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+
+    render();
+    restartTimer();
+  </script>
+</body>
+</html>

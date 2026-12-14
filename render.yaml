@@ -1,0 +1,47 @@
+services:
+  - type: web
+    name: taqwa-masala-automation
+    runtime: docker
+    plan: free
+    region: singapore
+    healthCheckPath: /health
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: QUEUE_BACKEND
+        value: sqlite
+      - key: BUSINESS_LAUNCH_MODE
+        value: prelaunch
+      - key: ENFORCE_WEBHOOK_SIGNATURE
+        value: "true"
+      - key: META_PAGE_ID
+        value: "248750388325614"
+      - key: META_GRAPH_API_VERSION
+        value: v26.0
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
+      - key: GEMINI_CLASSIFIER_MODEL
+        value: gemini-3.5-flash-lite
+      - key: DATABASE_URL
+        fromDatabase:
+          name: taqwa-masala-db
+          property: connectionString
+      - key: META_VERIFY_TOKEN
+        sync: false
+      - key: META_APP_SECRET
+        sync: false
+      - key: META_PAGE_ACCESS_TOKEN
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_OWNER_CHAT_ID
+        sync: false
+      - key: ADMIN_API_KEY
+        generateValue: true
+
+databases:
+  - name: taqwa-masala-db
+    plan: free
+    region: singapore
