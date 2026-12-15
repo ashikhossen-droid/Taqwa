@@ -2,6 +2,7 @@
 
 import argparse
 import sqlite3
+from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -34,7 +35,9 @@ def backup_sqlite_database(
     timestamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S_%f")
     target_path = backup_dir / f"{source_db.stem}_{timestamp}.db"
 
-    with sqlite3.connect(source_db) as src_conn, sqlite3.connect(target_path) as dst_conn:
+    with closing(sqlite3.connect(source_db)) as src_conn, closing(
+        sqlite3.connect(target_path)
+    ) as dst_conn:
         src_conn.backup(dst_conn)
 
     if keep > 0:

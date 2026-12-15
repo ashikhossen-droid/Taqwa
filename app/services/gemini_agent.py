@@ -265,7 +265,7 @@ class AgentToolkit:
         if mode == "prelaunch":
             result["note"] = (
                 "Pre-launch mode active: ready stock is NOT available yet and NO orders are being "
-                "taken right now (do NOT disclose any month count; say we are launching very soon). "
+                "taken right now (do NOT disclose month counts; say we are launching very soon). "
                 "Share this only as reference price, converse warmly like a human, and ask for "
                 "their valuable feedback/opinion."
             )

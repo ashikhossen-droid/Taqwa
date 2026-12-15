@@ -98,7 +98,11 @@ class PexelsPhotoSearcher:
         tracker = used_ids_file or (output_path.parent / "pexels_used_ids.txt")
         used_ids: set[str] = set()
         if tracker.exists():
-            used_ids = {line.strip() for line in tracker.read_text(encoding="utf-8").splitlines() if line.strip()}
+            used_ids = {
+                line.strip()
+                for line in tracker.read_text(encoding="utf-8").splitlines()
+                if line.strip()
+            }
 
         headers = {"Authorization": self._api_key}
         chosen_photo: dict[str, Any] | None = None
@@ -148,7 +152,7 @@ class PexelsPhotoSearcher:
 
 
 class GeminiImageService:
-    """Production photorealistic image generator with Pexels & optional OpenAI-compatible fallback."""
+    """Photorealistic image generator with Pexels and OpenAI-compatible fallbacks."""
 
     def __init__(
         self,
@@ -160,7 +164,8 @@ class GeminiImageService:
     ) -> None:
         if not api_key and fallback_client is None and not pexels_api_key:
             raise ValueError(
-                "Either api_key, fallback_client, or pexels_api_key is required for GeminiImageService."
+                "Either api_key, fallback_client, or pexels_api_key is required "
+                "for GeminiImageService."
             )
         self._client = (
             genai.Client(api_key=api_key, http_options={"timeout": 20000}) if api_key else None
