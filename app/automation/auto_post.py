@@ -13,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.db.models import AuditLog, ScheduledPost
-from app.services.image_service import ImageGeneratorAdapter
+from app.services.image_service import ImageGeneratorAdapter, apply_corner_logo_badge
 from app.services.meta_client import MetaClient
 from app.services.notification_service import NotificationService
 
@@ -622,7 +622,22 @@ class AutoPostAutomation:
                 )
                 if candidates:
                     chosen = candidates[slot_index % len(candidates)]
-                    media_path_str = str(chosen)
+                    brand_logo = (
+                        self._library_dir.parent / "brand" / "taqwa_logo.jpg"
+                        if self._library_dir is not None
+                        else None
+                    )
+                    if brand_logo is not None and brand_logo.exists():
+                        branded_out = self._media_dir / f"{slot}_{date_str}_branded.jpg"
+                        media_path_str = str(
+                            apply_corner_logo_badge(
+                                image_path=chosen,
+                                logo_path=brand_logo,
+                                output_path=branded_out,
+                            )
+                        )
+                    else:
+                        media_path_str = str(chosen)
                     for key_prefix, (mapped_cat, mapped_focus) in PHOTO_THEMES.items():
                         if chosen.stem.startswith(key_prefix):
                             category = mapped_cat

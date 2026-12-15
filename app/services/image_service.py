@@ -151,8 +151,104 @@ class PexelsPhotoSearcher:
         return output_path
 
 
+def apply_corner_logo_badge(
+    *,
+    image_path: Path,
+    logo_path: Path,
+    output_path: Path | None = None,
+    size_ratio: float = 0.17,
+    margin_ratio: float = 0.03,
+) -> Path:
+    """Overlay a circular brand logo badge cleanly in the bottom-right corner."""
+    if not logo_path.exists():
+        return image_path
+    target = output_path or image_path
+    target.parent.mkdir(parents=True, exist_ok=True)
+
+    with Image.open(image_path) as base_src, Image.open(logo_path) as logo_src:
+        base = base_src.convert("RGBA")
+        logo = logo_src.convert("RGBA")
+        width, height = base.size
+        badge_px = max(96, int(min(width, height) * size_ratio))
+        ring_px = max(3, badge_px // 28)
+        total_px = badge_px + ring_px * 2
+
+        # 4x supersampled circular alpha mask for crisp smooth edges
+        scale = 4
+        mask_hi = Image.new("L", (badge_px * scale, badge_px * scale), 0)
+        ImageDraw.Draw(mask_hi).ellipse(
+            [0, 0, badge_px * scale - 1, badge_px * scale - 1],
+            fill=255,
+        )
+        mask = mask_hi.resize((badge_px, badge_px), Image.Resampling.LANCZOS)
+        logo_resized = logo.resize((badge_px, badge_px), Image.Resampling.LANCZOS)
+
+        badge_canvas = Image.new("RGBA", (total_px, total_px), (0, 0, 0, 0))
+        ring_hi = Image.new("RGBA", (total_px * scale, total_px * scale), (0, 0, 0, 0))
+        ImageDraw.Draw(ring_hi).ellipse(
+            [0, 0, total_px * scale - 1, total_px * scale - 1],
+            fill=(255, 255, 255, 235),
+        )
+        ring_layer = ring_hi.resize((total_px, total_px), Image.Resampling.LANCZOS)
+        badge_canvas.paste(ring_layer, (0, 0), ring_layer)
+        badge_canvas.paste(logo_resized, (ring_px, ring_px), mask)
+
+        margin = max(18, int(min(width, height) * margin_ratio))
+        pos = (max(0, width - total_px - margin), max(0, height - total_px - margin))
+        base.alpha_composite(badge_canvas, dest=pos)
+        base.convert("RGB").save(target, format="JPEG", quality=93)
+
+    return target
+
+
+class CloudflareWorkersAIImageClient:
+    """Free-tier Cloudflare Workers AI image generator (Flux.1 Schnell / SDXL)."""
+
+    def __init__(
+        self,
+        *,
+        account_id: str,
+        api_token: str,
+        model: str = "@cf/black-forest-labs/flux-1-schnell",
+    ) -> None:
+        self._account_id = account_id.strip()
+        self._api_token = api_token.strip()
+        self._model = model.strip()
+
+    async def generate_image(self, *, prompt: str, output_path: Path) -> Path:
+        if not self._account_id or not self._api_token:
+            raise RuntimeError("Cloudflare account ID and API token are required.")
+        url = (
+            f"https://api.cloudflare.com/client/v4/accounts/{self._account_id}"
+            f"/ai/run/{self._model}"
+        )
+        headers = {
+            "Authorization": f"Bearer {self._api_token}",
+            "Content-Type": "application/json",
+        }
+        payload: dict[str, Any] = {"prompt": prompt}
+        if "flux" in self._model.lower():
+            payload["num_steps"] = 6
+        async with httpx.AsyncClient(timeout=45.0) as client:
+            resp = await client.post(url, headers=headers, json=payload)
+            resp.raise_for_status()
+            ctype = (resp.headers.get("content-type") or "").lower()
+            if "image/" in ctype:
+                raw_bytes = resp.content
+            else:
+                data = resp.json()
+                b64_img = (data.get("result") or {}).get("image")
+                if not b64_img:
+                    raise RuntimeError("Cloudflare Workers AI returned no image data.")
+                raw_bytes = base64.b64decode(b64_img)
+
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_bytes(raw_bytes)
+        return output_path
+
+
 class GeminiImageService:
-    """Photorealistic image generator with Pexels and OpenAI-compatible fallbacks."""
+    """Photorealistic image generator with Cloudflare AI, gateway, and Pexels fallbacks."""
 
     def __init__(
         self,
@@ -161,18 +257,42 @@ class GeminiImageService:
         model: str = "gemini-3.1-flash-image",
         fallback_client: Any = None,
         pexels_api_key: str = "",
+        cloudflare_account_id: str = "",
+        cloudflare_api_token: str = "",
+        cloudflare_image_model: str = "@cf/black-forest-labs/flux-1-schnell",
+        brand_logo_path: Path | None = None,
     ) -> None:
-        if not api_key and fallback_client is None and not pexels_api_key:
+        has_cf = bool(cloudflare_account_id.strip() and cloudflare_api_token.strip())
+        if not api_key and fallback_client is None and not pexels_api_key and not has_cf:
             raise ValueError(
-                "Either api_key, fallback_client, or pexels_api_key is required "
-                "for GeminiImageService."
+                "At least one image provider (Gemini, Cloudflare, fallback, or Pexels) "
+                "is required for GeminiImageService."
             )
         self._client = (
             genai.Client(api_key=api_key, http_options={"timeout": 20000}) if api_key else None
         )
         self._model = model
+        self._cloudflare = (
+            CloudflareWorkersAIImageClient(
+                account_id=cloudflare_account_id,
+                api_token=cloudflare_api_token,
+                model=cloudflare_image_model,
+            )
+            if has_cf
+            else None
+        )
         self._fallback_client = fallback_client
         self._pexels = PexelsPhotoSearcher(api_key=pexels_api_key) if pexels_api_key else None
+        self._brand_logo_path = brand_logo_path
+
+    def _finalize_with_logo(self, saved_path: Path) -> Path:
+        if self._brand_logo_path is not None and self._brand_logo_path.exists():
+            return apply_corner_logo_badge(
+                image_path=saved_path,
+                logo_path=self._brand_logo_path,
+                output_path=saved_path,
+            )
+        return saved_path
 
     def _generate_sync(self, *, prompt: str, output_path: Path) -> Path:
         if self._client is None:
@@ -196,29 +316,42 @@ class GeminiImageService:
         return output_path
 
     async def generate_promo_image(self, *, prompt: str, output_path: Path) -> Path:
-        """Generate a photorealistic image via Gemini API, fallback gateway, or Pexels API."""
+        """Generate a product-focused photo via Gemini, Cloudflare AI, gateway, or Pexels."""
         if self._client is not None:
             try:
-                return await asyncio.wait_for(
+                saved = await asyncio.wait_for(
                     asyncio.to_thread(self._generate_sync, prompt=prompt, output_path=output_path),
                     timeout=25.0,
                 )
+                return self._finalize_with_logo(saved)
             except Exception as exc:
-                logger.warning("Primary Gemini image failed (%s); checking fallbacks.", exc)
+                logger.warning("Primary Gemini image failed (%s); checking Cloudflare AI.", exc)
+
+        if self._cloudflare is not None:
+            try:
+                saved = await self._cloudflare.generate_image(
+                    prompt=prompt, output_path=output_path
+                )
+                return self._finalize_with_logo(saved)
+            except Exception as exc:
+                logger.warning("Cloudflare image AI failed (%s); checking fallbacks.", exc)
 
         if self._fallback_client is not None:
             try:
                 raw_bytes = await self._fallback_client.generate_image(prompt=prompt)
                 output_path.parent.mkdir(parents=True, exist_ok=True)
                 output_path.write_bytes(raw_bytes)
-                return output_path
+                return self._finalize_with_logo(output_path)
             except Exception as exc:
                 logger.warning("Fallback image gateway failed (%s); checking Pexels.", exc)
 
         if self._pexels is not None:
-            return await self._pexels.search_and_download(prompt=prompt, output_path=output_path)
+            saved = await self._pexels.search_and_download(prompt=prompt, output_path=output_path)
+            return self._finalize_with_logo(saved)
 
-        raise RuntimeError("No image provider succeeded (Gemini/fallback/Pexels unavailable).")
+        raise RuntimeError(
+            "No image provider succeeded (Gemini/Cloudflare/fallback/Pexels unavailable)."
+        )
 
 
 class MockImageService:

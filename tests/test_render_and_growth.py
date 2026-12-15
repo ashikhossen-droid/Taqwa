@@ -1,15 +1,22 @@
 """Tests for Render readiness, Privacy Policy pages, Pexels query mapping, and growth rules."""
 
 from pathlib import Path
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from app.config import Settings
 from app.db.database import normalize_database_url
 from app.main import create_app
 from app.services.gemini_agent import load_system_instructions
-from app.services.image_service import PexelsPhotoSearcher
+from app.services.image_service import (
+    CloudflareWorkersAIImageClient,
+    GeminiImageService,
+    PexelsPhotoSearcher,
+    apply_corner_logo_badge,
+)
 from app.services.meta_client import MockMetaGraphClient
 
 
@@ -63,3 +70,54 @@ async def test_mock_meta_page_engagement_insights() -> None:
     }
     res = await mock.fetch_page_engagement_insights(post_limit=5)
     assert "খাঁটি ঘানির তেল" in res["summary_text"]
+
+
+@pytest.mark.asyncio
+async def test_cloudflare_image_client_and_corner_logo_badge(tmp_path: Path) -> None:
+    import base64
+    from io import BytesIO
+
+    base_img = tmp_path / "product.jpg"
+    logo_img = tmp_path / "logo.jpg"
+    Image.new("RGB", (800, 800), color=(210, 170, 60)).save(base_img, format="JPEG")
+    Image.new("RGB", (300, 300), color=(20, 120, 40)).save(logo_img, format="JPEG")
+
+    buf = BytesIO()
+    Image.new("RGB", (600, 600), color=(200, 150, 40)).save(buf, format="JPEG")
+    b64_bytes = base64.b64encode(buf.getvalue()).decode("ascii")
+
+    class _FakeResp:
+        headers = {"content-type": "application/json"}
+
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict[str, object]:
+            return {"result": {"image": b64_bytes}}
+
+    with patch("httpx.AsyncClient.post", new=AsyncMock(return_value=_FakeResp())):
+        svc = GeminiImageService(
+            cloudflare_account_id="acc-123",
+            cloudflare_api_token="tok-abc",
+            brand_logo_path=logo_img,
+        )
+        out = await svc.generate_promo_image(
+            prompt="Pure mustard oil",
+            output_path=tmp_path / "out.jpg",
+        )
+
+    assert out.exists()
+    with Image.open(out) as rendered:
+        assert rendered.size == (600, 600)
+        # Bottom-right badge region should reflect the green logo overlay, not yellow
+        corner_px = rendered.getpixel((530, 530))
+        assert corner_px[1] > corner_px[0]
+
+    cf = CloudflareWorkersAIImageClient(account_id="a", api_token="t")
+    assert cf._model == "@cf/black-forest-labs/flux-1-schnell"
+    branded_direct = apply_corner_logo_badge(
+        image_path=base_img,
+        logo_path=logo_img,
+        output_path=tmp_path / "direct.jpg",
+    )
+    assert branded_direct.exists()

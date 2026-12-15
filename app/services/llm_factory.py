@@ -116,15 +116,26 @@ def build_image_service(
     *,
     fallback_client: OpenAICompatClient | None = None,
 ) -> GeminiImageService | MockImageService:
-    """Build promotional image generator with Gemini primary and optional fallback gateway."""
+    """Build promotional image generator with Gemini, Cloudflare AI, fallback, and Pexels."""
     resolved_fallback = (
         fallback_client if fallback_client is not None else build_fallback_client(settings)
     )
-    if not settings.gemini_api_key and resolved_fallback is None and not settings.pexels_api_key:
+    has_cf = bool(settings.cloudflare_account_id and settings.cloudflare_api_token)
+    if (
+        not settings.gemini_api_key
+        and not has_cf
+        and resolved_fallback is None
+        and not settings.pexels_api_key
+    ):
         return MockImageService()
+    logo_path = Path(__file__).resolve().parent.parent.parent / "media" / "brand" / "taqwa_logo.jpg"
     return GeminiImageService(
         api_key=settings.gemini_api_key,
         model=settings.gemini_image_model,
         fallback_client=resolved_fallback,
         pexels_api_key=settings.pexels_api_key,
+        cloudflare_account_id=settings.cloudflare_account_id,
+        cloudflare_api_token=settings.cloudflare_api_token,
+        cloudflare_image_model=settings.cloudflare_image_model,
+        brand_logo_path=logo_path if logo_path.exists() else None,
     )
