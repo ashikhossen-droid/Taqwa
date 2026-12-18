@@ -16,7 +16,15 @@ router = APIRouter(tags=["health"])
 DOCS_DIR = Path(__file__).resolve().parent.parent.parent / "docs"
 
 
-@router.get("/health")
+@router.api_route("/", methods=["GET", "HEAD"])
+async def root_status(
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> dict[str, str]:
+    """Return lightweight 200 OK status on root for HTTP/HEAD monitors."""
+    return {"status": "ok", "service": settings.app_name}
+
+
+@router.api_route("/health", methods=["GET", "HEAD"])
 async def health_check(
     request: Request,
     settings: Annotated[Settings, Depends(get_settings)],

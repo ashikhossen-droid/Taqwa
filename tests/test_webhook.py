@@ -32,8 +32,14 @@ def test_health_endpoint(tmp_path: Path) -> None:
     settings = _make_settings(tmp_path / "health.db")
     with TestClient(create_app(settings=settings)) as client:
         response = client.get("/health")
+        head_health = client.head("/health")
+        root_get = client.get("/")
+        root_head = client.head("/")
 
     assert response.status_code == 200
+    assert head_health.status_code == 200
+    assert root_get.status_code == 200
+    assert root_head.status_code == 200
     assert response.json() == {
         "status": "ok",
         "service": "TAQWA MASALA BAZAR Automation",
