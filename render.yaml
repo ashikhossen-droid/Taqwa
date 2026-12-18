@@ -38,6 +38,10 @@ services:
         sync: false
       - key: CLOUDFLARE_API_TOKEN
         sync: false
+      - key: CLOUDFLARE_IMAGE_WORKER_URL
+        sync: false
+      - key: CLOUDFLARE_IMAGE_WORKER_KEY
+        sync: false
       - key: CLOUDFLARE_IMAGE_MODEL
         value: "@cf/black-forest-labs/flux-1-schnell"
       - key: PEXELS_API_KEY

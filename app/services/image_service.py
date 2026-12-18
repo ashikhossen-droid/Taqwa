@@ -202,33 +202,46 @@ def apply_corner_logo_badge(
 
 
 class CloudflareWorkersAIImageClient:
-    """Free-tier Cloudflare Workers AI image generator (Flux.1 Schnell / SDXL)."""
+    """Free-tier Cloudflare Workers AI image generator (Worker endpoint or direct REST API)."""
 
     def __init__(
         self,
         *,
-        account_id: str,
-        api_token: str,
+        account_id: str = "",
+        api_token: str = "",
+        worker_url: str = "",
+        worker_key: str = "",
         model: str = "@cf/black-forest-labs/flux-1-schnell",
     ) -> None:
         self._account_id = account_id.strip()
         self._api_token = api_token.strip()
+        self._worker_url = worker_url.strip().rstrip("/")
+        self._worker_key = worker_key.strip()
         self._model = model.strip()
 
     async def generate_image(self, *, prompt: str, output_path: Path) -> Path:
-        if not self._account_id or not self._api_token:
-            raise RuntimeError("Cloudflare account ID and API token are required.")
+        use_worker = bool(self._worker_url and self._worker_key)
+        if not use_worker and (not self._account_id or not self._api_token):
+            raise RuntimeError("Cloudflare Worker URL/key or Account ID/API token required.")
         url = (
-            f"https://api.cloudflare.com/client/v4/accounts/{self._account_id}"
-            f"/ai/run/{self._model}"
+            self._worker_url
+            if use_worker
+            else (
+                f"https://api.cloudflare.com/client/v4/accounts/{self._account_id}"
+                f"/ai/run/{self._model}"
+            )
         )
+        token = self._worker_key if use_worker else self._api_token
         headers = {
-            "Authorization": f"Bearer {self._api_token}",
+            "Authorization": f"Bearer {token}",
             "Content-Type": "application/json",
         }
         payload: dict[str, Any] = {"prompt": prompt}
+        if use_worker:
+            payload["model"] = self._model
         if "flux" in self._model.lower():
             payload["num_steps"] = 6
+            payload["steps"] = 6
         async with httpx.AsyncClient(timeout=45.0) as client:
             resp = await client.post(url, headers=headers, json=payload)
             resp.raise_for_status()
@@ -259,10 +272,16 @@ class GeminiImageService:
         pexels_api_key: str = "",
         cloudflare_account_id: str = "",
         cloudflare_api_token: str = "",
+        cloudflare_image_worker_url: str = "",
+        cloudflare_image_worker_key: str = "",
         cloudflare_image_model: str = "@cf/black-forest-labs/flux-1-schnell",
         brand_logo_path: Path | None = None,
     ) -> None:
-        has_cf = bool(cloudflare_account_id.strip() and cloudflare_api_token.strip())
+        has_cf_worker = bool(
+            cloudflare_image_worker_url.strip() and cloudflare_image_worker_key.strip()
+        )
+        has_cf_rest = bool(cloudflare_account_id.strip() and cloudflare_api_token.strip())
+        has_cf = has_cf_worker or has_cf_rest
         if not api_key and fallback_client is None and not pexels_api_key and not has_cf:
             raise ValueError(
                 "At least one image provider (Gemini, Cloudflare, fallback, or Pexels) "
@@ -276,6 +295,8 @@ class GeminiImageService:
             CloudflareWorkersAIImageClient(
                 account_id=cloudflare_account_id,
                 api_token=cloudflare_api_token,
+                worker_url=cloudflare_image_worker_url,
+                worker_key=cloudflare_image_worker_key,
                 model=cloudflare_image_model,
             )
             if has_cf

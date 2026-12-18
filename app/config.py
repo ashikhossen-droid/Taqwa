@@ -44,6 +44,8 @@ class Settings(BaseSettings):
     gemini_image_model: str = "gemini-nano-banana-2.1"
     cloudflare_account_id: str = ""
     cloudflare_api_token: str = ""
+    cloudflare_image_worker_url: str = ""
+    cloudflare_image_worker_key: str = ""
     cloudflare_image_model: str = "@cf/black-forest-labs/flux-1-schnell"
     pexels_api_key: str = ""
     llm_fallback_base_url: str = ""

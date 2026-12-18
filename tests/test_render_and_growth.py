@@ -115,6 +115,11 @@ async def test_cloudflare_image_client_and_corner_logo_badge(tmp_path: Path) -> 
 
     cf = CloudflareWorkersAIImageClient(account_id="a", api_token="t")
     assert cf._model == "@cf/black-forest-labs/flux-1-schnell"
+    cf_worker = CloudflareWorkersAIImageClient(
+        worker_url="https://example.workers.dev/",
+        worker_key="secret-k",
+    )
+    assert cf_worker._worker_url == "https://example.workers.dev"
     branded_direct = apply_corner_logo_badge(
         image_path=base_img,
         logo_path=logo_img,

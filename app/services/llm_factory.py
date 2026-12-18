@@ -120,7 +120,10 @@ def build_image_service(
     resolved_fallback = (
         fallback_client if fallback_client is not None else build_fallback_client(settings)
     )
-    has_cf = bool(settings.cloudflare_account_id and settings.cloudflare_api_token)
+    has_cf = bool(
+        (settings.cloudflare_account_id and settings.cloudflare_api_token)
+        or (settings.cloudflare_image_worker_url and settings.cloudflare_image_worker_key)
+    )
     if (
         not settings.gemini_api_key
         and not has_cf
@@ -136,6 +139,8 @@ def build_image_service(
         pexels_api_key=settings.pexels_api_key,
         cloudflare_account_id=settings.cloudflare_account_id,
         cloudflare_api_token=settings.cloudflare_api_token,
+        cloudflare_image_worker_url=settings.cloudflare_image_worker_url,
+        cloudflare_image_worker_key=settings.cloudflare_image_worker_key,
         cloudflare_image_model=settings.cloudflare_image_model,
         brand_logo_path=logo_path if logo_path.exists() else None,
     )
