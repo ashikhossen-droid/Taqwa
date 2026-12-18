@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.db.models import AuditLog, Inventory, Order, OrderItem, OrderStatus
 from app.schemas.customer import CustomerDetailsInput, normalize_bengali_digits
 from app.schemas.order import AgentTurnOutput, OrderItemInput
+from app.services.owner_preferences import format_owner_instructions_block
 from app.services.sheets_sync import (
     PriceServiceUnavailableError,
     ProductCatalogService,
@@ -69,6 +70,9 @@ def load_system_instructions(launch_mode: str | None = None) -> str:
     prelaunch_path = PROMPTS_DIR / "prelaunch_rules.txt"
     if mode == "prelaunch" and prelaunch_path.exists():
         parts.append(prelaunch_path.read_text(encoding="utf-8").strip())
+    owner_block = format_owner_instructions_block()
+    if owner_block:
+        parts.append(owner_block)
     return "\n\n".join(parts)
 
 

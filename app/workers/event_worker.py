@@ -35,6 +35,7 @@ from app.services.llm_factory import (
 from app.services.meta_client import HttpMetaGraphClient, MockMetaGraphClient
 from app.services.notification_service import NotificationService
 from app.services.sheets_sync import ProductCatalogService
+from app.services.telegram_owner_assistant import TelegramOwnerAssistant
 
 logger = logging.getLogger(__name__)
 
@@ -385,6 +386,12 @@ async def run_sqlite_worker_loop(poll_interval_seconds: float = 1.0) -> None:
         await conn.run_sync(Base.metadata.create_all)
     session_factory = create_session_factory(engine)
     handler = build_live_job_handler(settings, session_factory)
+    fallback_client = build_fallback_client(settings)
+    owner_assistant = TelegramOwnerAssistant(
+        api_key=settings.gemini_api_key,
+        model=settings.gemini_classifier_model,
+        fallback_client=fallback_client,
+    )
     tg_client: HttpTelegramClient | None = (
         HttpTelegramClient(
             bot_token=settings.telegram_bot_token,
@@ -394,7 +401,11 @@ async def run_sqlite_worker_loop(poll_interval_seconds: float = 1.0) -> None:
         else None
     )
     tg_notifier = (
-        NotificationService(telegram_client=tg_client, session_factory=session_factory)
+        NotificationService(
+            telegram_client=tg_client,
+            session_factory=session_factory,
+            owner_assistant=owner_assistant,
+        )
         if tg_client is not None
         else None
     )
@@ -420,7 +431,6 @@ async def run_sqlite_worker_loop(poll_interval_seconds: float = 1.0) -> None:
         session_factory=session_factory,
         cache_ttl_seconds=settings.price_cache_ttl_seconds,
     )
-    fallback_client = build_fallback_client(settings)
     comment_gen = build_comment_generator(settings, fallback_client=fallback_client)
     comment_auto = CommentToDMAutomation(
         page_id=settings.meta_page_id,

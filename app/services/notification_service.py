@@ -14,6 +14,8 @@ from app.services.gemini_agent import (
     get_effective_launch_mode,
     set_effective_launch_mode,
 )
+from app.services.owner_preferences import OWNER_PREFS_FILE
+from app.services.telegram_owner_assistant import TelegramOwnerAssistant
 
 logger = logging.getLogger(__name__)
 
@@ -26,9 +28,13 @@ class NotificationService:
         *,
         telegram_client: TelegramClient,
         session_factory: async_sessionmaker[AsyncSession],
+        owner_assistant: Any = None,
+        prefs_file: Path | None = None,
     ) -> None:
         self._telegram = telegram_client
         self._session_factory = session_factory
+        self._owner_assistant = owner_assistant
+        self._prefs_file = prefs_file
 
     async def notify_owner(self, *, event_type: str, title: str, details: str) -> None:
         """Send an owner alert and log it cleanly."""
@@ -124,16 +130,15 @@ class NotificationService:
 
         if lowered.startswith("/start") or lowered.startswith("/help"):
             reply = (
-                "তাকওয়া মশলা বাজার — টেলিগ্রাম কন্ট্রোল সেন্টার:\n"
-                "• /status — সার্ভার, মেসেজ ও অর্ডার স্ট্যাটাস\n"
-                "• /orders — সর্বশেষ ৫টি অর্ডার/প্রি-অর্ডার তালিকা\n"
-                "• /draftpost — আজকের সকাল (ছবি+টেক্সট) ও বিকাল (রিলস) ড্রাফট তৈরি\n"
-                "• /posts — সব ড্রাফট ও শিডিউল করা পোস্ট দেখা\n"
-                "• /approve <ID> — নির্দিষ্ট পোস্ট অনুমোদন করে ফেসবুকে পাবলিশ চেষ্টা\n"
-                "• /approvepost — প্রতিদিন সকাল ৭টা ও সন্ধ্যা ৭টায় অটো-পোস্ট চালু\n"
-                "• /unapprovepost — প্রতিদিন অটো-পোস্ট বন্ধ\n"
-                "• /mode preorder — প্রি-লঞ্চ ও প্রি-অর্ডার মোড চালু\n"
-                "• /mode live — নিয়মিত স্টক/ডেলিভারি মোড চালু"
+                "তাকওয়া মশলা বাজার — টেলিগ্রাম কন্ট্রোল ও এআই বন্ধু:\n"
+                "এখন আপনি সরাসরি বাংলায় যেকোনো কথা বলেই পুরো সিস্টেম নিয়ন্ত্রণ করতে পারবেন!\n"
+                "যেমন লিখতে পারেন:\n"
+                "• 'পোস্ট এখন বন্ধ রাখো' / 'প্রতিদিন তিনবেলা নতুন ছবি দিয়ে পোস্ট করো'\n"
+                "• 'এখনই সরিষার তেল নিয়ে একটা নতুন পোস্ট দাও'\n"
+                "• 'কমেন্টের রিপ্লাই ছোট করে দিবা' / 'বড় করে দিবা'\n"
+                "• 'এখন থেকে সব কমেন্টে ক্রেতাদের নাম ধরে কথা বলবে'\n\n"
+                "চাইলে শর্টকাট কমান্ডও চলবে: /status, /orders, /posts, /draftpost, "
+                "/approvepost, /unapprovepost"
             )
             await self._telegram.send_message(reply)
             return reply
@@ -319,6 +324,16 @@ class NotificationService:
             await self._telegram.send_message(reply)
             return reply
 
-        reply = "অজানা কমান্ড। সব কমান্ড দেখতে /help লিখুন।"
-        await self._telegram.send_message(reply)
-        return reply
+        assistant = self._owner_assistant
+        if assistant is None:
+            assistant = TelegramOwnerAssistant()
+            self._owner_assistant = assistant
+        return await assistant.handle_message(
+            text=cmd,
+            session_factory=self._session_factory,
+            telegram_client=self._telegram,
+            default_launch_mode=default_launch_mode,
+            mode_file=target_mode_file,
+            prefs_file=self._prefs_file or OWNER_PREFS_FILE,
+            auto_post=auto_post,
+        )

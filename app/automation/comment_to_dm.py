@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.db.models import AuditLog
 from app.services.gemini_agent import get_effective_launch_mode
 from app.services.meta_client import MetaAPIError, MetaClient
+from app.services.owner_preferences import format_owner_instructions_block, get_owner_preferences
 from app.services.sheets_sync import ProductCatalogService
 
 logger = logging.getLogger(__name__)
@@ -104,12 +105,32 @@ class GeminiCommentReplyGenerator:
             if launch_mode == "prelaunch"
             else "বর্তমান অবস্থা: লাইভ স্টক (নিয়মিত অর্ডার ও ডেলিভারি চালু)।"
         )
+        owner_notes = format_owner_instructions_block()
+        prefs = get_owner_preferences()
+        rl = prefs.get("reply_length", "normal")
+        if rl == "short":
+            json_guide = (
+                '{"public_reply": "অত্যন্ত সংক্ষিপ্ত ১ লাইনের (৮-১৫ শব্দ) মানবিক উত্তর", '
+                '"private_reply": "সংক্ষিপ্ত ১-২ লাইনের সরাসরি উত্তর"}'
+            )
+        elif rl == "detailed":
+            json_guide = (
+                '{"public_reply": "সুন্দর ২-৩ লাইনের তথ্যবহুল মানবিক উত্তর", '
+                '"private_reply": "বিস্তারিত ৩-৫ লাইনের আন্তরিক ও তথ্যসমৃদ্ধ উত্তর"}'
+            )
+        else:
+            json_guide = (
+                '{"public_reply": "সংক্ষিপ্ত ১-২ লাইনের মানবিক পাবলিক কমেন্ট উত্তর", '
+                '"private_reply": "ইনবক্সে পাঠানোর আন্তরিক ২-৩ লাইনের উত্তর"}'
+            )
+        owner_section = f"\n{owner_notes}\n" if owner_notes else ""
         prompt = (
             "তুমি 'তাকওয়া মশলা বাজার' (ঈশ্বরদী, পাবনা, +880 1764-764129)-এর উদ্যোক্তা "
             "হিসেবে ফেসবুক কমেন্টের উত্তর দিচ্ছ।\n"
             f"{mode_rule}\n"
             f"যাচাইকৃত পণ্য তালিকা:\n{catalog_summary}\n\n"
-            f"ক্রেতার কমেন্ট: \"{comment_text}\"\n\n"
+            f"ক্রেতার কমেন্ট: \"{comment_text}\"\n"
+            f"{owner_section}\n"
             "কঠোর নিয়ম (১০০% হিউম্যানাইজার স্টাইল):\n"
             "১. রোবট বা কাস্টমার কেয়ারের মতো নয়, সাধারণ মানুষ ফেসবুকে যেভাবে "
             "আন্তরিক ও সাবলীল বাংলায় উত্তর দেয় সেভাবে লেখো।\n"
@@ -121,8 +142,7 @@ class GeminiCommentReplyGenerator:
             "(প্রি-লঞ্চ অবস্থায় কোনো অর্ডার নেওয়া হবে না—খুব শীঘ্রই শুরু হলে জানানো হবে) "
             "এবং প্রয়োজনে +880 1764-764129 নম্বরে যোগাযোগের সুযোগ জানাও।\n"
             "শুধু নিচের JSON ফরম্যাটে উত্তর দাও:\n"
-            '{"public_reply": "সংক্ষিপ্ত ১-২ লাইনের মানবিক পাবলিক কমেন্ট উত্তর", '
-            '"private_reply": "ইনবক্সে পাঠানোর আন্তরিক ২-৩ লাইনের উত্তর"}'
+            f"{json_guide}"
         )
         if self._client is not None:
             try:
@@ -222,7 +242,11 @@ class CommentToDMAutomation:
 
         if public_reply is None or private_reply is None:
             mode = get_effective_launch_mode(self._launch_mode, state_file=self._mode_file)
-            if mode == "prelaunch":
+            rl = get_owner_preferences().get("reply_length", "normal")
+            if mode == "prelaunch" and rl == "short":
+                public_reply = "ধন্যবাদ! ইনবক্সে জানিয়েছি, খুব শীঘ্রই আসছি।"
+                private_reply = "আসসালামু আলাইকুম! খুব শীঘ্রই শুরু করছি, আপনার মতামত জানালে খুশি হব।"
+            elif mode == "prelaunch":
                 public_reply = (
                     "অনেক ধন্যবাদ ভাই/আপু! ইনবক্সে একটু বিস্তারিত কথা বললাম। "
                     "আমরা খুব শীঘ্রই আসছি—পেজটা ফলো দিয়ে পাশে থাকলে খুশি হব।"

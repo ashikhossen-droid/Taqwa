@@ -2,8 +2,10 @@
 
 import asyncio
 import logging
+from datetime import datetime
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
@@ -23,8 +25,67 @@ from app.services.gemini_agent import BUSINESS_MODE_FILE, get_effective_launch_m
 from app.services.llm_factory import build_content_generator, build_image_service
 from app.services.meta_client import HttpMetaGraphClient, MockMetaGraphClient
 from app.services.notification_service import NotificationService
+from app.services.owner_preferences import OWNER_PREFS_FILE, get_owner_preferences
 
 logger = logging.getLogger(__name__)
+DHAKA_TZ = ZoneInfo("Asia/Dhaka")
+
+
+def _slot_name_for_hhmm(hhmm: str) -> str:
+    if hhmm == "07:00":
+        return "morning"
+    if hhmm == "19:00":
+        return "evening"
+    return f"at_{hhmm.replace(':', '')}"
+
+
+async def run_dynamic_schedule_tick(
+    *,
+    auto_post: AutoPostAutomation,
+    default_launch_mode: str = "prelaunch",
+    now: datetime | None = None,
+    mode_file: Path | None = None,
+    prefs_file: Path | None = None,
+    auto_publish_file: Path | None = None,
+) -> list[str]:
+    """Check if current Dhaka HH:MM matches any configured daily post slot and run it."""
+    current = (now or datetime.now(DHAKA_TZ)).astimezone(DHAKA_TZ)
+    hhmm = current.strftime("%H:%M")
+    prefs = get_owner_preferences(state_file=prefs_file or OWNER_PREFS_FILE)
+    post_times: list[str] = list(prefs.get("post_times") or ["07:00", "19:00"])
+    if hhmm not in post_times:
+        return []
+
+    slot = _slot_name_for_hhmm(hhmm)
+    mode = get_effective_launch_mode(
+        default_launch_mode, state_file=mode_file or BUSINESS_MODE_FILE
+    )
+    auto_pub = get_auto_publish_enabled(
+        default=True, state_file=auto_publish_file or AUTO_PUBLISH_FILE
+    )
+    if not auto_pub:
+        if hhmm == post_times[0]:
+            await auto_post.generate_daily_posts(
+                target_date=current.date(),
+                launch_mode=mode,
+                include_reel=True,
+                owner_auto_approve=False,
+                notify_owner=True,
+                slot=slot,
+            )
+            return [slot]
+        return []
+
+    await auto_post.generate_daily_posts(
+        target_date=current.date(),
+        launch_mode=mode,
+        include_reel=(hhmm == post_times[0]),
+        owner_auto_approve=True,
+        notify_owner=False,
+        slot=slot,
+    )
+    await auto_post.publish_due_posts(now=current)
+    return [slot]
 
 
 def build_scheduler(
@@ -62,51 +123,17 @@ def build_scheduler(
         max_instances=1,
     )
     if enable_daily_draft:
-        async def _run_daily_slot(slot: str) -> None:
-            mode = get_effective_launch_mode(default_launch_mode, state_file=BUSINESS_MODE_FILE)
-            auto_pub = get_auto_publish_enabled(default=True, state_file=AUTO_PUBLISH_FILE)
-            if not auto_pub:
-                # In manual mode, only generate drafts on the 7 AM slot for owner approval
-                if slot == "morning":
-                    await auto_post.generate_daily_posts(
-                        launch_mode=mode,
-                        include_reel=True,
-                        owner_auto_approve=False,
-                        notify_owner=True,
-                        slot="morning",
-                    )
-                return
-
-            await auto_post.generate_daily_posts(
-                launch_mode=mode,
-                include_reel=(slot == "morning"),
-                owner_auto_approve=True,
-                notify_owner=False,
-                slot=slot,
+        async def _tick_daily_schedule() -> None:
+            await run_dynamic_schedule_tick(
+                auto_post=auto_post,
+                default_launch_mode=default_launch_mode,
             )
-            await auto_post.publish_due_posts()
-
-        async def _generate_morning() -> None:
-            await _run_daily_slot("morning")
-
-        async def _generate_evening() -> None:
-            await _run_daily_slot("evening")
 
         scheduler.add_job(
-            _generate_morning,
-            trigger="cron",
-            hour=7,
-            minute=0,
+            _tick_daily_schedule,
+            trigger="interval",
+            minutes=1,
             id="daily_content_draft",
-            replace_existing=True,
-            max_instances=1,
-        )
-        scheduler.add_job(
-            _generate_evening,
-            trigger="cron",
-            hour=19,
-            minute=0,
-            id="daily_evening_post",
             replace_existing=True,
             max_instances=1,
         )

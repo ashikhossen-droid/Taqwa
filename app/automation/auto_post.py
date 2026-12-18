@@ -16,6 +16,7 @@ from app.db.models import AuditLog, ScheduledPost
 from app.services.image_service import ImageGeneratorAdapter, apply_corner_logo_badge
 from app.services.meta_client import MetaClient
 from app.services.notification_service import NotificationService
+from app.services.owner_preferences import format_owner_instructions_block
 
 logger = logging.getLogger(__name__)
 DHAKA_TZ = ZoneInfo("Asia/Dhaka")
@@ -320,6 +321,7 @@ class GeminiContentGenerator:
         recent_captions: list[str] | None = None,
         photo_focus: str | None = None,
         page_insights_summary: str | None = None,
+        topic_hint: str | None = None,
     ) -> str:
         status_note = (
             "ব্যবসা এখনো পুরোপুরি বিক্রি/ডেলিভারি শুরু করেনি। কঠোর নিয়ম: কখনোই বলবে না কয় মাস পর শুরু হবে "
@@ -348,10 +350,17 @@ class GeminiContentGenerator:
                 "এই বিশ্লেষণ থেকে বোঝো পাঠকরা কী পছন্দ করছে, আর সে অনুযায়ী রিচ, "
                 "কমেন্ট ও শেয়ার বাড়ানোর উপযোগী বিষয় বাছো।\n"
             )
+        owner_notes = format_owner_instructions_block()
+        owner_section = f"\n{owner_notes}\n" if owner_notes else ""
+        topic_section = (
+            f"\nমালিকের বিশেষ অনুরোধ/পোস্টের বিষয়: {topic_hint}\n" if topic_hint else ""
+        )
         prompt = (
             "তুমি 'তাকওয়া মশলা বাজার' (ঈশ্বরদী, পাবনা)-এর প্রতিষ্ঠাতা হিসেবে নিজেই ফেসবুকে লিখছ।\n"
             f"সময় ও ধরন: {time_context} | ছবির বিষয়: {focus_note}\n"
             f"বাস্তব অবস্থা: {status_note}\n"
+            f"{topic_section}"
+            f"{owner_section}"
             f"{insights_block}"
             f"{avoid_block}\n"
             "কঠোর লেখার নিয়ম (AI ভাব একদম বাদ দাও):\n"
@@ -568,20 +577,32 @@ class AutoPostAutomation:
         owner_auto_approve: bool = False,
         notify_owner: bool = True,
         slot: str = "morning",
+        topic_hint: str | None = None,
     ) -> list[ScheduledPost]:
-        """Generate morning/evening photo+text post (+ optional Reel script) for target_date."""
+        """Generate scheduled/manual photo+text post (+ optional Reel) for target_date."""
         dhaka_today = target_date or datetime.now(DHAKA_TZ).date()
         date_str = dhaka_today.isoformat()
-        cat_offset = 0 if slot == "morning" else 3
-        category = CONTENT_CATEGORIES[
-            (dhaka_today.toordinal() + cat_offset) % len(CONTENT_CATEGORIES)
-        ]
         created_posts: list[ScheduledPost] = []
 
-        slot_hour = 7 if slot == "morning" else 19
+        if slot == "morning":
+            slot_hour, slot_minute, slot_offset = 7, 0, 0
+        elif slot == "evening":
+            slot_hour, slot_minute, slot_offset = 19, 0, 1
+        elif slot.startswith("at_") and len(slot) == 7 and slot[3:].isdigit():
+            slot_hour = int(slot[3:5]) % 24
+            slot_minute = int(slot[5:7]) % 60
+            slot_offset = slot_hour
+        else:
+            now_dhaka = datetime.now(DHAKA_TZ)
+            slot_hour, slot_minute = now_dhaka.hour, now_dhaka.minute
+            slot_offset = sum(ord(c) for c in slot) % 7
+
+        category = CONTENT_CATEGORIES[
+            (dhaka_today.toordinal() + slot_offset) % len(CONTENT_CATEGORIES)
+        ]
         morning_key = f"daily:{date_str}:{slot}"
         morning_publish_at = datetime.combine(
-            dhaka_today, time(slot_hour, 0), tzinfo=DHAKA_TZ
+            dhaka_today, time(slot_hour, slot_minute), tzinfo=DHAKA_TZ
         ).astimezone(UTC)
         async with self._session_factory() as session:
             existing_morning = (
@@ -591,12 +612,16 @@ class AutoPostAutomation:
             ).scalar_one_or_none()
 
         if existing_morning is None:
-            slot_index = dhaka_today.toordinal() * 2 + (0 if slot == "morning" else 1)
+            slot_index = dhaka_today.toordinal() * 3 + slot_offset
             theme_cat, theme_focus, theme_img_prompt = DAILY_STORY_THEMES[
                 slot_index % len(DAILY_STORY_THEMES)
             ]
             category = theme_cat
-            photo_focus: str | None = theme_focus
+            photo_focus: str | None = f"{theme_focus} ({topic_hint})" if topic_hint else theme_focus
+            if topic_hint:
+                theme_img_prompt = (
+                    f"{theme_img_prompt}, highlighting {topic_hint[:120]}"
+                )
             media_path_str: str | None = None
 
             if self._prefer_ai_images and self._image_service is not None:
@@ -693,6 +718,10 @@ class AutoPostAutomation:
                     self._content_gen.generate_morning_caption
                 ).parameters:
                     kwargs["page_insights_summary"] = page_insights_summary
+                if topic_hint and "topic_hint" in inspect.signature(
+                    self._content_gen.generate_morning_caption
+                ).parameters:
+                    kwargs["topic_hint"] = topic_hint
                 morning_caption = await self._content_gen.generate_morning_caption(**kwargs)
             else:
                 morning_caption = generate_factual_caption(category, launch_mode=launch_mode)
