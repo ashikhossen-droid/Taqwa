@@ -177,7 +177,7 @@ def get_seasonal_story_themes(
             image_prompt=(
                 "Photorealistic documentary photograph of a traditional Bangladeshi rural wooden "
                 "mustard oil ghani press extracting golden amber oil into a clean brass bowl, "
-                "warm natural daylight, crisp rustic workshop, NO text, NO watermark"
+                "warm natural daylight, crisp rustic workshop, clean borderless photo"
             ),
             expected_subject_en="wooden mustard oil ghani press with golden oil in a bowl",
             library_fallback_key="03_ghani_craft",
@@ -191,8 +191,8 @@ def get_seasonal_story_themes(
             ),
             image_prompt=(
                 "Photorealistic close-up overhead food photo of dried golden turmeric "
-                "roots and pure turmeric powder in an earthen clay bowl beside dried "
-                "red chilies on a woven bamboo mat, natural daylight, NO wheat, NO seeds"
+                "roots and pure turmeric powder in an earthen clay bowl beside whole dried "
+                "red chilies on a woven bamboo mat, natural daylight, authentic rustic kitchen"
             ),
             expected_subject_en="dried turmeric roots, yellow turmeric powder, and red chilies",
             library_fallback_key="04_turmeric_chili",
@@ -207,8 +207,8 @@ def get_seasonal_story_themes(
             ),
             image_prompt=(
                 "Photorealistic warm evening table shot of a clear glass bottle filled with "
-                "golden-amber mustard oil beside two yellow mustard flowers on dark wood, "
-                "clean composition, NO loose oblong seeds, NO fenugreek, NO wheat, NO text"
+                "golden-amber mustard oil resting on a dark rustic wooden surface under warm "
+                "indoor evening light, minimal uncluttered food photography"
             ),
             expected_subject_en="clear glass bottle of golden mustard oil on wooden table",
             library_fallback_key="05_glass_bottles_oil",
@@ -223,7 +223,7 @@ def get_seasonal_story_themes(
             image_prompt=(
                 "Photorealistic daylight studio shot of a rustic wooden bowl filled with glossy "
                 "sun-dried red chili peppers beside a small mound of rich crimson chili powder "
-                "on weathered wood, NO seeds spilled around, NO text, NO watermark"
+                "on weathered wood, clean uncluttered background"
             ),
             expected_subject_en="sun-dried red chilies in wooden bowl and crimson chili powder",
             library_fallback_key="02_spices_bowls",
@@ -237,8 +237,8 @@ def get_seasonal_story_themes(
             ),
             image_prompt=(
                 "Photorealistic traditional Bangladeshi village kitchen shelf with two earthen "
-                "clay bowls of turmeric and red chili powder beside a glass bottle of golden "
-                "mustard oil, warm evening ambiance, NO rice dishes, NO text"
+                "clay bowls of yellow turmeric powder and crimson chili powder beside a glass "
+                "bottle of golden mustard oil under warm evening glow"
             ),
             expected_subject_en="earthen bowls of turmeric and chili with bottle of mustard oil",
             library_fallback_key="06_rural_kitchen_cooking",
@@ -256,8 +256,8 @@ def get_seasonal_story_themes(
                 ),
                 image_prompt=(
                     "Photorealistic morning light photo of rural Bangladesh mustard harvest with "
-                    "a bamboo kula tray holding tiny spherical dark-brown mustard seeds and a "
-                    "sprig of yellow mustard flower, NO wheat stalks, NO straw, NO text"
+                    "a bamboo kula tray holding tiny round dark-brown Brassica mustard seeds and "
+                    "yellow rapeseed mustard stems in sunlit field"
                 ),
                 expected_subject_en="bamboo kula with dark mustard seeds in mustard field",
                 library_fallback_key="07_mustard_harvest",
@@ -274,9 +274,10 @@ def get_seasonal_story_themes(
                     "নতুন সরিষা উঠলেই খাঁটি তেল ভাঙানোর আগাম প্রস্তুতির গল্প"
                 ),
                 image_prompt=(
-                    "Photorealistic crisp morning photo of a lush green rural Bangladeshi crop "
-                    "field filled with bright yellow blooming four-petal mustard flowers under "
-                    "winter mist sunlight, NO harvested baskets, NO wheat, NO dry straw, NO text"
+                    "Photorealistic crisp morning photograph of blooming yellow rapeseed "
+                    "mustard plants (Brassica juncea) in rural Bangladeshi agricultural plains, "
+                    "clusters of tiny four-petal yellow blossoms on branching green stems under "
+                    "soft winter sunlight, vast countryside horizon"
                 ),
                 expected_subject_en="lush blooming yellow mustard flower field in rural Bangladesh",
                 library_fallback_key="01_mustard_oil",
