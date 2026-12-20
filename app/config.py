@@ -47,6 +47,11 @@ class Settings(BaseSettings):
     cloudflare_image_worker_url: str = ""
     cloudflare_image_worker_key: str = ""
     cloudflare_image_model: str = "@cf/black-forest-labs/flux-1-schnell"
+    huggingface_api_token: str = ""
+    huggingface_image_model: str = "black-forest-labs/FLUX.1-dev"
+    opensource_image_webui_url: str = ""
+    pollinations_enabled: bool = False
+    wikimedia_commons_enabled: bool = True
     pexels_api_key: str = ""
     llm_fallback_base_url: str = ""
     llm_fallback_api_key: str = ""

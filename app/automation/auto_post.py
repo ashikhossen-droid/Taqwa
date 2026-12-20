@@ -17,6 +17,10 @@ from app.services.image_service import ImageGeneratorAdapter, apply_corner_logo_
 from app.services.meta_client import MetaClient
 from app.services.notification_service import NotificationService
 from app.services.owner_preferences import format_owner_instructions_block
+from app.services.seasonal_calendar import (
+    get_bangladesh_season_context,
+    pick_seasonal_theme,
+)
 
 logger = logging.getLogger(__name__)
 DHAKA_TZ = ZoneInfo("Asia/Dhaka")
@@ -117,8 +121,9 @@ PRELAUNCH_CAPTIONS: dict[str, str] = {
         "#তাকওয়া_মশলা_বাজার #সচেতনতা"
     ),
     "Seasonal Offers": (
-        "গ্রামীণ ঐতিহ্যের কাঠের ঘানির কাজ ও খাঁটি মশলা তৈরির প্রস্তুতি চলছে জোরেশোরে। "
-        "খুব শীঘ্রই তাকওয়া মশলা বাজার আসছে আপনাদের রান্নাঘরে! কেমন আশা করেন আমাদের কাছে, কমেন্টে জানান।\n"
+        "আসন্ন মৌসুমকে সামনে রেখে গ্রামীণ কাঠের ঘানির কাজ ও খাঁটি মশলা তৈরির প্রস্তুতি চলছে জোরেশোরে। "
+        "মৌসুম এলেই নতুন দানা ও খাঁটি স্বাদ নিয়ে তাকওয়া মশলা বাজার আসছে আপনাদের রান্নাঘরে! "
+        "কমেন্টে জানান কেমন আশা করেন।\n"
         "#তাকওয়া_মশলা_বাজার #দেশি_ঐতিহ্য"
     ),
     "Business Updates": (
@@ -322,6 +327,8 @@ class GeminiContentGenerator:
         photo_focus: str | None = None,
         page_insights_summary: str | None = None,
         topic_hint: str | None = None,
+        visual_grounding: str | None = None,
+        seasonal_context: str | None = None,
     ) -> str:
         status_note = (
             "ব্যবসা এখনো পুরোপুরি বিক্রি/ডেলিভারি শুরু করেনি। কঠোর নিয়ম: কখনোই বলবে না কয় মাস পর শুরু হবে "
@@ -331,7 +338,11 @@ class GeminiContentGenerator:
             if launch_mode == "prelaunch"
             else "পণ্য এখন নিয়মিত স্টকে আছে ও সারা দেশে ক্যাশ অন ডেলিভারি দেওয়া হচ্ছে।"
         )
-        time_context = "সকালবেলার আন্তরিক লেখা" if slot == "morning" else "সন্ধ্যার ঘরোয়া লেখা"
+        time_context = (
+            "সকালবেলার আন্তরিক লেখা"
+            if slot == "morning"
+            else ("দুপুর/বিকালের ঘরোয়া লেখা" if slot.startswith("at_1") else "সন্ধ্যার ঘরোয়া লেখা")
+        )
         focus_note = photo_focus or category
         avoid_block = ""
         if recent_captions:
@@ -355,10 +366,24 @@ class GeminiContentGenerator:
         topic_section = (
             f"\nমালিকের বিশেষ অনুরোধ/পোস্টের বিষয়: {topic_hint}\n" if topic_hint else ""
         )
+        season_section = (
+            f"\nবাংলাদেশ মৌসুম ও ফসল-সচেতনতা (অবশ্যই মানবে):\n{seasonal_context}\n"
+            if seasonal_context
+            else ""
+        )
+        visual_section = (
+            "\nছবির বাস্তব দৃশ্য (Vision AI যাচাইকৃত — লেখায় অবশ্যই ছবির এই আসল দৃশ্যের সাথে "
+            "১০০% মিল রাখবে; ছবিতে নেই এমন কোনো দানা, ভাত-ভর্তা বা ফসল কাটার দৃশ্য কল্পনা করে লিখবে না):\n"
+            f"👉 {visual_grounding}\n"
+            if visual_grounding
+            else ""
+        )
         prompt = (
             "তুমি 'তাকওয়া মশলা বাজার' (ঈশ্বরদী, পাবনা)-এর প্রতিষ্ঠাতা হিসেবে নিজেই ফেসবুকে লিখছ।\n"
-            f"সময় ও ধরন: {time_context} | ছবির বিষয়: {focus_note}\n"
+            f"সময় ও ধরন: {time_context} | বিষয়: {focus_note}\n"
             f"বাস্তব অবস্থা: {status_note}\n"
+            f"{season_section}"
+            f"{visual_section}"
             f"{topic_section}"
             f"{owner_section}"
             f"{insights_block}"
@@ -613,24 +638,42 @@ class AutoPostAutomation:
 
         if existing_morning is None:
             slot_index = dhaka_today.toordinal() * 3 + slot_offset
-            theme_cat, theme_focus, theme_img_prompt = DAILY_STORY_THEMES[
-                slot_index % len(DAILY_STORY_THEMES)
-            ]
-            category = theme_cat
-            photo_focus: str | None = f"{theme_focus} ({topic_hint})" if topic_hint else theme_focus
-            if topic_hint:
-                theme_img_prompt = (
-                    f"{theme_img_prompt}, highlighting {topic_hint[:120]}"
-                )
+            season_info = get_bangladesh_season_context(dhaka_today, slot=slot)
+            seasonal_theme = pick_seasonal_theme(season_info, slot=slot, topic_hint=topic_hint)
+            category = seasonal_theme.category
+            photo_focus: str | None = (
+                f"{seasonal_theme.story_focus_bn} ({topic_hint})"
+                if topic_hint
+                else seasonal_theme.story_focus_bn
+            )
+            theme_img_prompt = (
+                f"{seasonal_theme.image_prompt}, highlighting {topic_hint[:120]}"
+                if topic_hint
+                else seasonal_theme.image_prompt
+            )
             media_path_str: str | None = None
+            verified_visual_summary_bn: str | None = None
 
             if self._prefer_ai_images and self._image_service is not None:
                 img_target = self._media_dir / f"{slot}_{date_str}.jpg"
                 try:
-                    saved_img = await self._image_service.generate_promo_image(
-                        prompt=theme_img_prompt,
-                        output_path=img_target,
+                    verified_fn = getattr(
+                        self._image_service, "generate_verified_promo_image", None
                     )
+                    if callable(verified_fn):
+                        saved_img, ver_res = await verified_fn(
+                            prompt=theme_img_prompt,
+                            output_path=img_target,
+                            intended_subject_en=seasonal_theme.expected_subject_en,
+                            seasonal_note_bn=seasonal_theme.crop_readiness_note_bn,
+                        )
+                        if ver_res is not None and ver_res.accurate_visual_summary_bn:
+                            verified_visual_summary_bn = ver_res.accurate_visual_summary_bn
+                    else:
+                        saved_img = await self._image_service.generate_promo_image(
+                            prompt=theme_img_prompt,
+                            output_path=img_target,
+                        )
                     media_path_str = str(saved_img)
                 except Exception as exc:
                     logger.warning("Daily AI image unavailable (%s); checking library.", exc)
@@ -646,7 +689,14 @@ class AutoPostAutomation:
                     if p.is_file() and p.suffix.lower() in {".jpg", ".jpeg", ".png", ".webp"}
                 )
                 if candidates:
-                    chosen = candidates[slot_index % len(candidates)]
+                    chosen = next(
+                        (
+                            p
+                            for p in candidates
+                            if p.stem.startswith(seasonal_theme.library_fallback_key)
+                        ),
+                        candidates[slot_index % len(candidates)],
+                    )
                     brand_logo = (
                         self._library_dir.parent / "brand" / "taqwa_logo.jpg"
                         if self._library_dir is not None
@@ -663,6 +713,18 @@ class AutoPostAutomation:
                         )
                     else:
                         media_path_str = str(chosen)
+                    verifier = getattr(self._image_service, "_vision_verifier", None)
+                    if verifier is not None:
+                        try:
+                            lib_ver = await verifier.verify_image(
+                                image_path=Path(media_path_str),
+                                intended_subject_en=seasonal_theme.expected_subject_en,
+                                seasonal_note_bn=seasonal_theme.crop_readiness_note_bn,
+                            )
+                            if lib_ver.accurate_visual_summary_bn:
+                                verified_visual_summary_bn = lib_ver.accurate_visual_summary_bn
+                        except Exception:
+                            pass
                     for key_prefix, (mapped_cat, mapped_focus) in PHOTO_THEMES.items():
                         if chosen.stem.startswith(key_prefix):
                             category = mapped_cat
@@ -714,14 +776,17 @@ class AutoPostAutomation:
                     "recent_captions": recent_captions,
                     "photo_focus": photo_focus,
                 }
-                if "page_insights_summary" in inspect.signature(
+                sig_params = inspect.signature(
                     self._content_gen.generate_morning_caption
-                ).parameters:
+                ).parameters
+                if "page_insights_summary" in sig_params:
                     kwargs["page_insights_summary"] = page_insights_summary
-                if topic_hint and "topic_hint" in inspect.signature(
-                    self._content_gen.generate_morning_caption
-                ).parameters:
+                if topic_hint and "topic_hint" in sig_params:
                     kwargs["topic_hint"] = topic_hint
+                if "visual_grounding" in sig_params:
+                    kwargs["visual_grounding"] = verified_visual_summary_bn
+                if "seasonal_context" in sig_params:
+                    kwargs["seasonal_context"] = season_info.to_prompt_block()
                 morning_caption = await self._content_gen.generate_morning_caption(**kwargs)
             else:
                 morning_caption = generate_factual_caption(category, launch_mode=launch_mode)

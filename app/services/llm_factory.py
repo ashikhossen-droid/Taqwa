@@ -20,6 +20,7 @@ from app.services.openai_compat import (
     OpenAICompatAgentBackend,
     OpenAICompatClient,
 )
+from app.services.vision_verifier import GeminiVisionVerifier
 
 
 def build_fallback_client(settings: Settings) -> OpenAICompatClient | None:
@@ -116,7 +117,7 @@ def build_image_service(
     *,
     fallback_client: OpenAICompatClient | None = None,
 ) -> GeminiImageService | MockImageService:
-    """Build promotional image generator with Gemini, Cloudflare AI, fallback, and Pexels."""
+    """Build promotional image generator with open-source engines, Vision critic, and CC stock."""
     resolved_fallback = (
         fallback_client if fallback_client is not None else build_fallback_client(settings)
     )
@@ -124,14 +125,29 @@ def build_image_service(
         (settings.cloudflare_account_id and settings.cloudflare_api_token)
         or (settings.cloudflare_image_worker_url and settings.cloudflare_image_worker_key)
     )
+    has_opensource = bool(
+        settings.huggingface_api_token
+        or settings.opensource_image_webui_url
+        or settings.pollinations_enabled
+        or settings.wikimedia_commons_enabled
+    )
     if (
         not settings.gemini_api_key
         and not has_cf
+        and not has_opensource
         and resolved_fallback is None
         and not settings.pexels_api_key
     ):
         return MockImageService()
     logo_path = Path(__file__).resolve().parent.parent.parent / "media" / "brand" / "taqwa_logo.jpg"
+    verifier = (
+        GeminiVisionVerifier(
+            api_key=settings.gemini_api_key,
+            model=settings.gemini_classifier_model,
+        )
+        if settings.gemini_api_key
+        else None
+    )
     return GeminiImageService(
         api_key=settings.gemini_api_key,
         model=settings.gemini_image_model,
@@ -142,5 +158,11 @@ def build_image_service(
         cloudflare_image_worker_url=settings.cloudflare_image_worker_url,
         cloudflare_image_worker_key=settings.cloudflare_image_worker_key,
         cloudflare_image_model=settings.cloudflare_image_model,
+        huggingface_api_token=settings.huggingface_api_token,
+        huggingface_image_model=settings.huggingface_image_model,
+        opensource_image_webui_url=settings.opensource_image_webui_url,
+        pollinations_enabled=settings.pollinations_enabled,
+        wikimedia_commons_enabled=settings.wikimedia_commons_enabled,
+        vision_verifier=verifier,
         brand_logo_path=logo_path if logo_path.exists() else None,
     )

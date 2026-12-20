@@ -25,6 +25,7 @@ from app.services.sheets_sync import (
 logger = logging.getLogger(__name__)
 
 PROMPTS_DIR = Path(__file__).resolve().parent.parent / "prompts"
+SKILLS_DIR = Path(__file__).resolve().parent.parent / "skills"
 BUSINESS_MODE_FILE = Path(__file__).resolve().parent.parent.parent / "data" / "business_mode.txt"
 VALID_LAUNCH_MODES = {"prelaunch", "live"}
 
@@ -61,11 +62,21 @@ def set_effective_launch_mode(mode: str, *, state_file: Path | None = None) -> s
     return normalized
 
 
+def load_automation_skills() -> list[str]:
+    """Load curated domain skill guides (page profile & seasonal calendar) cleanly."""
+    skills: list[str] = []
+    for fname in ("page_profile_research.md", "bangladesh_agriculture_season.md"):
+        skill_path = SKILLS_DIR / fname
+        if skill_path.exists():
+            skills.append(skill_path.read_text(encoding="utf-8").strip())
+    return skills
+
+
 def load_system_instructions(launch_mode: str | None = None) -> str:
-    """Load combined system prompt, business rules, and optional pre-launch rules."""
+    """Load combined system prompt, business rules, domain skills, and pre-launch rules."""
     system_text = (PROMPTS_DIR / "system_prompt.txt").read_text(encoding="utf-8").strip()
     rules_text = (PROMPTS_DIR / "business_rules.txt").read_text(encoding="utf-8").strip()
-    parts = [system_text, rules_text]
+    parts = [system_text, rules_text, *load_automation_skills()]
     mode = launch_mode or get_effective_launch_mode()
     prelaunch_path = PROMPTS_DIR / "prelaunch_rules.txt"
     if mode == "prelaunch" and prelaunch_path.exists():

@@ -6,13 +6,21 @@ import logging
 import re
 from pathlib import Path
 from typing import Any, Protocol
+from urllib.parse import quote
 
 import httpx
 from google import genai
 from google.genai import types
 from PIL import Image, ImageDraw, ImageFont
 
+from app.services.vision_verifier import ImageVerificationResult, VisionVerifier
+
 logger = logging.getLogger(__name__)
+
+DEFAULT_NEGATIVE_PROMPT = (
+    "wheat, wheat stalks, barley, oats, fenugreek seeds, rye, mango slices on rice, "
+    "text, watermark, logo, signature, blurry, deformed bottles, cartoon, illustration"
+)
 
 
 def render_branded_promo_card(*, title: str, subtitle: str, output_path: Path) -> Path:
@@ -260,8 +268,164 @@ class CloudflareWorkersAIImageClient:
         return output_path
 
 
+class HuggingFaceDiffusersClient:
+    """Open-source HuggingFace Diffusers Inference API client (e.g. FLUX.1-dev / SDXL)."""
+
+    def __init__(
+        self,
+        *,
+        api_token: str,
+        model: str = "black-forest-labs/FLUX.1-dev",
+    ) -> None:
+        self._token = api_token.strip()
+        self._model = model.strip() or "black-forest-labs/FLUX.1-dev"
+
+    async def generate_image(self, *, prompt: str, output_path: Path) -> Path:
+        if not self._token:
+            raise RuntimeError("HUGGINGFACE_API_TOKEN is required.")
+        url = f"https://router.huggingface.co/hf-inference/models/{self._model}"
+        headers = {
+            "Authorization": f"Bearer {self._token}",
+            "Content-Type": "application/json",
+            "Accept": "image/jpeg",
+        }
+        payload = {"inputs": prompt, "parameters": {"width": 1024, "height": 1024}}
+        async with httpx.AsyncClient(timeout=45.0) as client:
+            resp = await client.post(url, headers=headers, json=payload)
+            resp.raise_for_status()
+            if "image/" not in (resp.headers.get("content-type") or "").lower():
+                raise RuntimeError("HuggingFace Diffusers API returned non-image payload.")
+            raw_bytes = resp.content
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_bytes(raw_bytes)
+        return output_path
+
+
+class OpenSourceWebUIImageClient:
+    """Client for AUTOMATIC1111/stable-diffusion-webui `/sdapi/v1/txt2img` REST API."""
+
+    def __init__(self, *, base_url: str) -> None:
+        self._base_url = base_url.strip().rstrip("/")
+
+    async def generate_image(
+        self,
+        *,
+        prompt: str,
+        output_path: Path,
+        negative_prompt: str = DEFAULT_NEGATIVE_PROMPT,
+    ) -> Path:
+        if not self._base_url:
+            raise RuntimeError("OPENSOURCE_IMAGE_WEBUI_URL is required.")
+        payload = {
+            "prompt": prompt,
+            "negative_prompt": negative_prompt,
+            "steps": 24,
+            "cfg_scale": 7.0,
+            "width": 1024,
+            "height": 1024,
+        }
+        async with httpx.AsyncClient(timeout=60.0) as client:
+            resp = await client.post(f"{self._base_url}/sdapi/v1/txt2img", json=payload)
+            resp.raise_for_status()
+            images = resp.json().get("images") or []
+            if not images:
+                raise RuntimeError("Open-source WebUI returned no images.")
+            raw_b64 = str(images[0]).split(",", 1)[-1]
+            raw_bytes = base64.b64decode(raw_b64)
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_bytes(raw_bytes)
+        return output_path
+
+
+class PollinationsImageClient:
+    """Open-source Pollinations.ai Flux endpoint (`pollinations/pollinations`)."""
+
+    def __init__(self, *, model: str = "flux") -> None:
+        self._model = model.strip() or "flux"
+
+    async def generate_image(self, *, prompt: str, output_path: Path) -> Path:
+        encoded = quote(prompt[:420], safe="")
+        url = (
+            f"https://image.pollinations.ai/prompt/{encoded}"
+            f"?width=1024&height=1024&nologo=true&model={self._model}"
+        )
+        async with httpx.AsyncClient(timeout=35.0) as client:
+            resp = await client.get(
+                url,
+                headers={"User-Agent": "TaqwaMasalaBot/1.0"},
+                follow_redirects=True,
+            )
+            resp.raise_for_status()
+            if "image/" not in (resp.headers.get("content-type") or "").lower():
+                raise RuntimeError("Pollinations returned non-image response.")
+            raw_bytes = resp.content
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_bytes(raw_bytes)
+        return output_path
+
+
+class WikimediaCommonsPhotoSearcher:
+    """Real Creative Commons / Public Domain photo search via Wikimedia Commons API."""
+
+    _QUERY_MAP: tuple[tuple[str, str], ...] = (
+        ("mustard flower", "Mustard field Bangladesh"),
+        ("mustard field", "Mustard field Bangladesh"),
+        ("turmeric", "Curcuma longa turmeric powder"),
+        ("chili", "Dried red chili peppers India Bangladesh"),
+        ("ghani", "Mustard oil traditional"),
+        ("mustard oil", "Mustard oil bottle"),
+    )
+
+    @classmethod
+    def derive_query(cls, prompt: str) -> str:
+        low = prompt.lower()
+        for needle, q in cls._QUERY_MAP:
+            if needle in low:
+                return q
+        return "Mustard field Bangladesh"
+
+    async def search_and_download(self, *, prompt: str, output_path: Path) -> Path:
+        query = self.derive_query(prompt)
+        params = {
+            "action": "query",
+            "generator": "search",
+            "gsrsearch": f"filetype:bitmap {query}",
+            "gsrnamespace": "6",
+            "gsrlimit": "4",
+            "prop": "imageinfo",
+            "iiprop": "url|size|mime",
+            "iiurlwidth": "1024",
+            "format": "json",
+        }
+        headers = {
+            "User-Agent": "TaqwaMasalaBot/1.0 (https://github.com/ashikhossen-droid/Taqwa)"
+        }
+        async with httpx.AsyncClient(timeout=20.0) as client:
+            resp = await client.get(
+                "https://commons.wikimedia.org/w/api.php",
+                params=params,
+                headers=headers,
+            )
+            resp.raise_for_status()
+            pages = list((resp.json().get("query") or {}).get("pages", {}).values())
+            for page in pages:
+                info = (page.get("imageinfo") or [{}])[0]
+                mime = str(info.get("mime") or "").lower()
+                if mime not in {"image/jpeg", "image/png", "image/webp"}:
+                    continue
+                img_url = str(info.get("thumburl") or info.get("url") or "")
+                if not img_url:
+                    continue
+                img_resp = await client.get(img_url, headers=headers, follow_redirects=True)
+                img_resp.raise_for_status()
+                output_path.parent.mkdir(parents=True, exist_ok=True)
+                output_path.write_bytes(img_resp.content)
+                return output_path
+        raise RuntimeError(f"No Wikimedia Commons bitmap photos found for query={query!r}.")
+
+
 class GeminiImageService:
-    """Photorealistic image generator with Cloudflare AI, gateway, and Pexels fallbacks."""
+    """Photorealistic image generator using open-source engines, stock CC, and Vision check."""
 
     def __init__(
         self,
@@ -275,6 +439,12 @@ class GeminiImageService:
         cloudflare_image_worker_url: str = "",
         cloudflare_image_worker_key: str = "",
         cloudflare_image_model: str = "@cf/black-forest-labs/flux-1-schnell",
+        huggingface_api_token: str = "",
+        huggingface_image_model: str = "black-forest-labs/FLUX.1-dev",
+        opensource_image_webui_url: str = "",
+        pollinations_enabled: bool = False,
+        wikimedia_commons_enabled: bool = True,
+        vision_verifier: VisionVerifier | None = None,
         brand_logo_path: Path | None = None,
     ) -> None:
         has_cf_worker = bool(
@@ -282,10 +452,21 @@ class GeminiImageService:
         )
         has_cf_rest = bool(cloudflare_account_id.strip() and cloudflare_api_token.strip())
         has_cf = has_cf_worker or has_cf_rest
-        if not api_key and fallback_client is None and not pexels_api_key and not has_cf:
+        has_hf = bool(huggingface_api_token.strip())
+        has_webui = bool(opensource_image_webui_url.strip())
+        if (
+            not api_key
+            and fallback_client is None
+            and not pexels_api_key
+            and not has_cf
+            and not has_hf
+            and not has_webui
+            and not pollinations_enabled
+            and not wikimedia_commons_enabled
+        ):
             raise ValueError(
-                "At least one image provider (Gemini, Cloudflare, fallback, or Pexels) "
-                "is required for GeminiImageService."
+                "At least one image provider (Gemini, Cloudflare FLUX, HuggingFace, "
+                "WebUI, Pollinations, Wikimedia, fallback, or Pexels) is required."
             )
         self._client = (
             genai.Client(api_key=api_key, http_options={"timeout": 20000}) if api_key else None
@@ -302,8 +483,24 @@ class GeminiImageService:
             if has_cf
             else None
         )
+        self._hf_client = (
+            HuggingFaceDiffusersClient(
+                api_token=huggingface_api_token,
+                model=huggingface_image_model,
+            )
+            if has_hf
+            else None
+        )
+        self._webui_client = (
+            OpenSourceWebUIImageClient(base_url=opensource_image_webui_url)
+            if has_webui
+            else None
+        )
+        self._pollinations = PollinationsImageClient() if pollinations_enabled else None
+        self._wikimedia = WikimediaCommonsPhotoSearcher() if wikimedia_commons_enabled else None
         self._fallback_client = fallback_client
         self._pexels = PexelsPhotoSearcher(api_key=pexels_api_key) if pexels_api_key else None
+        self._vision_verifier = vision_verifier
         self._brand_logo_path = brand_logo_path
 
     def _finalize_with_logo(self, saved_path: Path) -> Path:
@@ -336,43 +533,100 @@ class GeminiImageService:
         output_path.write_bytes(raw_bytes)
         return output_path
 
-    async def generate_promo_image(self, *, prompt: str, output_path: Path) -> Path:
-        """Generate a product-focused photo via Gemini, Cloudflare AI, gateway, or Pexels."""
+    async def _verify_candidate(
+        self,
+        *,
+        candidate_path: Path,
+        intended_subject_en: str,
+        seasonal_note_bn: str,
+    ) -> ImageVerificationResult | None:
+        if self._vision_verifier is None or not intended_subject_en:
+            return None
+        return await self._vision_verifier.verify_image(
+            image_path=candidate_path,
+            intended_subject_en=intended_subject_en,
+            seasonal_note_bn=seasonal_note_bn,
+        )
+
+    async def generate_verified_promo_image(
+        self,
+        *,
+        prompt: str,
+        output_path: Path,
+        intended_subject_en: str = "",
+        seasonal_note_bn: str = "",
+    ) -> tuple[Path, ImageVerificationResult | None]:
+        """Try open-source/AI/real providers, verify visually against wrong crops, then add logo."""
+        candidates: list[tuple[str, Any]] = []
         if self._client is not None:
-            try:
-                saved = await asyncio.wait_for(
-                    asyncio.to_thread(self._generate_sync, prompt=prompt, output_path=output_path),
-                    timeout=25.0,
+            candidates.append(
+                (
+                    "gemini",
+                    lambda p, out: asyncio.wait_for(
+                        asyncio.to_thread(self._generate_sync, prompt=p, output_path=out),
+                        timeout=25.0,
+                    ),
                 )
-                return self._finalize_with_logo(saved)
-            except Exception as exc:
-                logger.warning("Primary Gemini image failed (%s); checking Cloudflare AI.", exc)
-
+            )
+        if self._hf_client is not None:
+            candidates.append(("huggingface_diffusers", self._hf_client.generate_image))
+        if self._webui_client is not None:
+            candidates.append(("opensource_webui", self._webui_client.generate_image))
         if self._cloudflare is not None:
-            try:
-                saved = await self._cloudflare.generate_image(
-                    prompt=prompt, output_path=output_path
-                )
-                return self._finalize_with_logo(saved)
-            except Exception as exc:
-                logger.warning("Cloudflare image AI failed (%s); checking fallbacks.", exc)
-
+            candidates.append(("cloudflare_flux", self._cloudflare.generate_image))
+        if self._pollinations is not None:
+            candidates.append(("pollinations", self._pollinations.generate_image))
         if self._fallback_client is not None:
-            try:
-                raw_bytes = await self._fallback_client.generate_image(prompt=prompt)
-                output_path.parent.mkdir(parents=True, exist_ok=True)
-                output_path.write_bytes(raw_bytes)
-                return self._finalize_with_logo(output_path)
-            except Exception as exc:
-                logger.warning("Fallback image gateway failed (%s); checking Pexels.", exc)
+            async def _gen_fallback(p: str, out: Path) -> Path:
+                raw_bytes = await self._fallback_client.generate_image(prompt=p)
+                out.parent.mkdir(parents=True, exist_ok=True)
+                out.write_bytes(raw_bytes)
+                return out
 
+            candidates.append(("fallback_gateway", _gen_fallback))
+        if self._wikimedia is not None:
+            candidates.append(("wikimedia_commons", self._wikimedia.search_and_download))
         if self._pexels is not None:
-            saved = await self._pexels.search_and_download(prompt=prompt, output_path=output_path)
-            return self._finalize_with_logo(saved)
+            candidates.append(("pexels", self._pexels.search_and_download))
+
+        rejection_reasons: list[str] = []
+        for provider_name, fn in candidates:
+            try:
+                saved = await fn(prompt=prompt, output_path=output_path) if provider_name not in {
+                    "gemini", "fallback_gateway"
+                } else await fn(prompt, output_path)
+            except Exception as exc:
+                logger.warning(
+                    "Image provider %s unavailable (%s); trying next.", provider_name, exc
+                )
+                continue
+
+            ver = await self._verify_candidate(
+                candidate_path=saved,
+                intended_subject_en=intended_subject_en,
+                seasonal_note_bn=seasonal_note_bn,
+            )
+            if ver is not None and not ver.is_acceptable:
+                reason = ver.rejection_reason or "visual mismatch / wrong crop"
+                rejection_reasons.append(f"{provider_name}: {reason}")
+                logger.warning(
+                    "Rejected %s image (%s); checking next source.", provider_name, reason
+                )
+                continue
+            return self._finalize_with_logo(saved), ver
 
         raise RuntimeError(
-            "No image provider succeeded (Gemini/Cloudflare/fallback/Pexels unavailable)."
+            "No image provider produced an acceptable verified image "
+            f"({'; '.join(rejection_reasons) or 'all providers unavailable'})."
         )
+
+    async def generate_promo_image(self, *, prompt: str, output_path: Path) -> Path:
+        """Generate a product-focused photo via Gemini, open-source FLUX/Diffusers, or stock CC."""
+        saved, _ = await self.generate_verified_promo_image(
+            prompt=prompt,
+            output_path=output_path,
+        )
+        return saved
 
 
 class MockImageService:
