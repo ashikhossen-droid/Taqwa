@@ -33,14 +33,21 @@ class BangladeshSeasonInfo:
     spice_stage_bn: str
     forbidden_claims_bn: str
 
-    def to_prompt_block(self) -> str:
-        return (
+    def to_prompt_block(self, *, include_crop_field_story: bool = True) -> str:
+        lines = [
             f"• তারিখ ও সময়: {self.gregorian_date.isoformat()} | বাংলা মাস: {self.bengali_month} "
-            f"({self.season_name_bn}) | পোস্টের বেলা: {self.time_of_day_bn}\n"
-            f"• সরিষা ফসলের বাস্তব অবস্থা: {self.mustard_stage_bn}\n"
-            f"• হলুদ-মরিচের বাস্তব অবস্থা: {self.spice_stage_bn}\n"
-            f"• কঠোরভাবে নিষিদ্ধ (ভুল তথ্য লিখবে না): {self.forbidden_claims_bn}"
-        )
+            f"({self.season_name_bn}) | পোস্টের বেলা: {self.time_of_day_bn}",
+        ]
+        if include_crop_field_story:
+            lines.append(f"• সরিষা ফসলের বাস্তব অবস্থা: {self.mustard_stage_bn}")
+            lines.append(f"• হলুদ-মরিচের বাস্তব অবস্থা: {self.spice_stage_bn}")
+        else:
+            lines.append(
+                "• কঠোর দৃশ্য-মিল নিয়ম: কেবল ছবির ভেতরে যা দেখা যাচ্ছে তাই নিয়ে লিখবে; "
+                "ছবিতে মাঠ বা সরিষা ফুল না থাকলে অকারণে মাঠের ফসল বা ফুলের বর্ণনা দেবে না।"
+            )
+        lines.append(f"• কঠোরভাবে নিষিদ্ধ (ভুল তথ্য লিখবে না): {self.forbidden_claims_bn}")
+        return "\n".join(lines)
 
 
 def resolve_bengali_month_and_season(target_date: date) -> tuple[str, str]:
@@ -175,9 +182,9 @@ def get_seasonal_story_themes(
                 "কাঠের ঘানিতে ঠান্ডা চাপে ধীরে ধীরে প্রথম চাপের খাঁটি সরিষার তেল তৈরির ঐতিহ্য ও প্রস্তুতি"
             ),
             image_prompt=(
-                "Photorealistic documentary photograph of a traditional Bangladeshi rural wooden "
-                "mustard oil ghani press extracting golden amber oil into a clean brass bowl, "
-                "warm natural daylight, crisp rustic workshop, clean borderless photo"
+                "Photorealistic documentary photograph of a rustic rural Bangladesh bullock-driven "
+                "wooden mustard oil ghani mill made of plain weathered timber extracting pure "
+                "golden oil into a hammered brass pot, mud wall and jute sacks, village sunlight"
             ),
             expected_subject_en="wooden mustard oil ghani press with golden oil in a bowl",
             library_fallback_key="03_ghani_craft",
@@ -206,9 +213,9 @@ def get_seasonal_story_themes(
                 "সুবাস ও ভেজালমুক্ত থাকার গুরুত্ব"
             ),
             image_prompt=(
-                "Photorealistic warm evening table shot of a clear glass bottle filled with "
-                "golden-amber mustard oil resting on a dark rustic wooden surface under warm "
-                "indoor evening light, minimal uncluttered food photography"
+                "Photorealistic warm evening wooden table shot of an apothecary corked transparent "
+                "glass carafe filled to the shoulder with glowing amber-gold oil beside fresh "
+                "green mustard sprigs on weathered teak wood, minimal clean food photography"
             ),
             expected_subject_en="clear glass bottle of golden mustard oil on wooden table",
             library_fallback_key="05_glass_bottles_oil",
@@ -236,9 +243,9 @@ def get_seasonal_story_themes(
                 "বাংলাদেশি ঘরোয়া রান্নায় খাঁটি সরিষার তেল আর মাটির পাত্রের মশলার ভূমিকা—সন্ধ্যার আড্ডা"
             ),
             image_prompt=(
-                "Photorealistic traditional Bangladeshi village kitchen shelf with two earthen "
-                "clay bowls of yellow turmeric powder and crimson chili powder beside a glass "
-                "bottle of golden mustard oil under warm evening glow"
+                "Photorealistic warm evening Bangladeshi village kitchen shelf with two earthen "
+                "clay bowls of yellow turmeric powder and crimson chili powder beside an "
+                "apothecary corked transparent glass carafe of glowing golden oil on wood"
             ),
             expected_subject_en="earthen bowls of turmeric and chili with bottle of mustard oil",
             library_fallback_key="06_rural_kitchen_cooking",

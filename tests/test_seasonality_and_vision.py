@@ -174,3 +174,21 @@ async def test_vision_verifier_rejects_wrong_crop_and_grounds_caption(tmp_path: 
     assert hf._model == "black-forest-labs/FLUX.1-dev"
     webui = OpenSourceWebUIImageClient(base_url="http://127.0.0.1:7860/")
     assert webui._base_url == "http://127.0.0.1:7860"
+
+    # Foreign/Indian label JSON flag strictly rejects candidate images
+    from app.services.vision_verifier import _parse_vision_json
+
+    bad_label = _parse_vision_json(
+        '{"is_acceptable": true, "matches_intended_subject": true, '
+        '"wrong_crop_detected": false, "has_foreign_or_printed_label": true, '
+        '"rejection_reason": "Bottle shows Indian Devanagari label", '
+        '"visible_items_en": ["bottle"], "accurate_visual_summary_bn": "..."}'
+    )
+    assert bad_label.has_foreign_or_printed_label is True
+    assert bad_label.is_acceptable is False
+
+    # Kitchen/spice themes should not inject mustard flower field stories into caption prompts
+    dec20_ev = get_bangladesh_season_context(date(2026, 12, 20), slot="evening")
+    non_field_block = dec20_ev.to_prompt_block(include_crop_field_story=False)
+    assert "হলুদ সরিষা ফুল" not in non_field_block
+    assert "ছবিতে মাঠ বা সরিষা ফুল না থাকলে" in non_field_block

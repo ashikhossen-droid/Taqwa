@@ -23,6 +23,7 @@ class ImageVerificationResult:
     rejection_reason: str
     accurate_visual_summary_bn: str
     visible_items_en: tuple[str, ...] = ()
+    has_foreign_or_printed_label: bool = False
 
 
 class VisionVerifier(Protocol):
@@ -50,8 +51,14 @@ def _parse_vision_json(raw: str) -> ImageVerificationResult:
     data = json.loads(cleaned)
     items = tuple(str(x).strip() for x in (data.get("visible_items_en") or []) if str(x).strip())
     wrong_crop = bool(data.get("wrong_crop_detected", False))
+    foreign_label = bool(data.get("has_foreign_or_printed_label", False))
     matches = bool(data.get("matches_intended_subject", True))
-    acceptable = bool(data.get("is_acceptable", True)) and not wrong_crop and matches
+    acceptable = (
+        bool(data.get("is_acceptable", True))
+        and not wrong_crop
+        and not foreign_label
+        and matches
+    )
     reason = str(data.get("rejection_reason") or "").strip()
     summary_bn = str(data.get("accurate_visual_summary_bn") or "").strip()
     return ImageVerificationResult(
@@ -61,6 +68,7 @@ def _parse_vision_json(raw: str) -> ImageVerificationResult:
         rejection_reason=reason,
         accurate_visual_summary_bn=summary_bn,
         visible_items_en=items,
+        has_foreign_or_printed_label=foreign_label,
     )
 
 
@@ -99,14 +107,22 @@ class GeminiVisionVerifier:
             "(b) oblong fenugreek/wheat seeds instead of tiny spherical mustard seeds, "
             "(c) daffodil/narcissus/marigold/grass-like flowers instead of small branching "
             "4-petal Brassica rapeseed/mustard blossoms on leafy stems, "
-            "(d) unrelated curries/fruits on rice, garbled text, or foreign watermarks.\n"
-            "3. Describe ONLY what is truly in the photo in natural Bengali "
+            "(d) unrelated curries/fruits on rice, distorted bottles, or unrealistic "
+            "steampunk/toy-like oil machines.\n"
+            "3. Check strictly for THIRD-PARTY BRAND LABELS / TEXT "
+            "(`has_foreign_or_printed_label`): "
+            "If ANY bottle, jar, bag, wood frame, or press has a printed paper brand sticker, "
+            "Hindi/Devanagari letters, Indian brand logo, English text label, carved plaque, "
+            "or foreign watermark, set `has_foreign_or_printed_label: true` and "
+            "`is_acceptable: false`! Glass vessels MUST be completely blank transparent glass.\n"
+            "4. Describe ONLY what is truly in the photo in natural Bengali "
             "(`accurate_visual_summary_bn`) so the copywriter matches the caption 100%.\n\n"
             "Reply ONLY with valid JSON:\n"
             "{\n"
             '  "is_acceptable": true/false,\n'
             '  "matches_intended_subject": true/false,\n'
             '  "wrong_crop_detected": true/false,\n'
+            '  "has_foreign_or_printed_label": true/false,\n'
             '  "rejection_reason": "empty if ok, otherwise exact mismatch reason",\n'
             '  "visible_items_en": ["item1", "item2"],\n'
             '  "accurate_visual_summary_bn": "ছবিতে ঠিক যা দেখা যাচ্ছে তার ১ বাক্যের সত্য বর্ণনা"\n'
@@ -138,25 +154,30 @@ class GeminiVisionVerifier:
                 rejection_reason="",
                 accurate_visual_summary_bn="",
             )
-        try:
-            return await asyncio.wait_for(
-                asyncio.to_thread(
-                    self._inspect_sync,
-                    image_path=image_path,
-                    intended_subject_en=intended_subject_en,
-                    seasonal_note_bn=seasonal_note_bn,
-                ),
-                timeout=20.0,
-            )
-        except Exception as exc:
-            logger.warning("Vision verification skipped (%s)", exc)
-            return ImageVerificationResult(
-                is_acceptable=True,
-                matches_intended_subject=True,
-                wrong_crop_detected=False,
-                rejection_reason="",
-                accurate_visual_summary_bn="",
-            )
+        last_exc: Exception | None = None
+        for attempt in range(2):
+            try:
+                return await asyncio.wait_for(
+                    asyncio.to_thread(
+                        self._inspect_sync,
+                        image_path=image_path,
+                        intended_subject_en=intended_subject_en,
+                        seasonal_note_bn=seasonal_note_bn,
+                    ),
+                    timeout=20.0,
+                )
+            except Exception as exc:
+                last_exc = exc
+                if attempt == 0:
+                    await asyncio.sleep(1.5)
+        logger.warning("Vision verification failed after retry (%s); rejecting AI image.", last_exc)
+        return ImageVerificationResult(
+            is_acceptable=False,
+            matches_intended_subject=False,
+            wrong_crop_detected=False,
+            rejection_reason=f"Vision verification unavailable ({last_exc})",
+            accurate_visual_summary_bn="",
+        )
 
 
 class NoOpVisionVerifier:

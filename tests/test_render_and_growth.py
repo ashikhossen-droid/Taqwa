@@ -109,9 +109,12 @@ async def test_cloudflare_image_client_and_corner_logo_badge(tmp_path: Path) -> 
     assert out.exists()
     with Image.open(out) as rendered:
         assert rendered.size == (600, 600)
-        # Bottom-right badge region should reflect the green logo overlay, not yellow
-        corner_px = rendered.getpixel((530, 530))
+        # Top-left badge region should reflect the green logo overlay, not yellow
+        corner_px = rendered.getpixel((45, 45))
         assert corner_px[1] > corner_px[0]
+        # Bottom-right should keep the base warm yellow background
+        bottom_px = rendered.getpixel((530, 530))
+        assert bottom_px[0] > bottom_px[1]
 
     cf = CloudflareWorkersAIImageClient(account_id="a", api_token="t")
     assert cf._model == "@cf/black-forest-labs/flux-1-schnell"

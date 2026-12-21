@@ -166,8 +166,9 @@ def apply_corner_logo_badge(
     output_path: Path | None = None,
     size_ratio: float = 0.17,
     margin_ratio: float = 0.03,
+    position: str = "top-left",
 ) -> Path:
-    """Overlay a circular brand logo badge cleanly in the bottom-right corner."""
+    """Overlay a circular brand logo badge cleanly in the requested corner (default top-left)."""
     if not logo_path.exists():
         return image_path
     target = output_path or image_path
@@ -202,7 +203,10 @@ def apply_corner_logo_badge(
         badge_canvas.paste(logo_resized, (ring_px, ring_px), mask)
 
         margin = max(18, int(min(width, height) * margin_ratio))
-        pos = (max(0, width - total_px - margin), max(0, height - total_px - margin))
+        if position == "bottom-right":
+            pos = (max(0, width - total_px - margin), max(0, height - total_px - margin))
+        else:
+            pos = (margin, margin)
         base.alpha_composite(badge_canvas, dest=pos)
         base.convert("RGB").save(target, format="JPEG", quality=93)
 
@@ -372,8 +376,8 @@ class WikimediaCommonsPhotoSearcher:
         ("mustard field", "Mustard field Bangladesh"),
         ("turmeric", "Curcuma longa turmeric powder"),
         ("chili", "Dried red chili peppers India Bangladesh"),
-        ("ghani", "Mustard oil traditional"),
-        ("mustard oil", "Mustard oil bottle"),
+        ("ghani", "Mustard field Bangladesh"),
+        ("mustard oil", "Mustard field Bangladesh"),
     )
 
     @classmethod

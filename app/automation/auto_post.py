@@ -786,7 +786,9 @@ class AutoPostAutomation:
                 if "visual_grounding" in sig_params:
                     kwargs["visual_grounding"] = verified_visual_summary_bn
                 if "seasonal_context" in sig_params:
-                    kwargs["seasonal_context"] = season_info.to_prompt_block()
+                    kwargs["seasonal_context"] = season_info.to_prompt_block(
+                        include_crop_field_story=(seasonal_theme.category == "Seasonal Offers")
+                    )
                 morning_caption = await self._content_gen.generate_morning_caption(**kwargs)
             else:
                 morning_caption = generate_factual_caption(category, launch_mode=launch_mode)
