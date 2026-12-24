@@ -231,7 +231,13 @@ class CloudflareWorkersAIImageClient:
         self._worker_key = worker_key.strip()
         self._model = model.strip()
 
-    async def generate_image(self, *, prompt: str, output_path: Path) -> Path:
+    async def generate_image(
+        self,
+        *,
+        prompt: str,
+        output_path: Path,
+        seed: int | None = None,
+    ) -> Path:
         use_worker = bool(self._worker_url and self._worker_key)
         if not use_worker and (not self._account_id or not self._api_token):
             raise RuntimeError("Cloudflare Worker URL/key or Account ID/API token required.")
@@ -247,6 +253,7 @@ class CloudflareWorkersAIImageClient:
         headers = {
             "Authorization": f"Bearer {token}",
             "Content-Type": "application/json",
+            "User-Agent": "TaqwaMasalaBot/1.0",
         }
         payload: dict[str, Any] = {"prompt": prompt}
         if use_worker:
@@ -254,6 +261,8 @@ class CloudflareWorkersAIImageClient:
         if "flux" in self._model.lower():
             payload["num_steps"] = 6
             payload["steps"] = 6
+        if seed is not None:
+            payload["seed"] = int(seed)
         async with httpx.AsyncClient(timeout=45.0) as client:
             resp = await client.post(url, headers=headers, json=payload)
             resp.raise_for_status()
@@ -559,8 +568,10 @@ class GeminiImageService:
         output_path: Path,
         intended_subject_en: str = "",
         seasonal_note_bn: str = "",
+        seed: int | None = None,
+        is_duplicate_fn: Any = None,
     ) -> tuple[Path, ImageVerificationResult | None]:
-        """Try open-source/AI/real providers, verify visually against wrong crops, then add logo."""
+        """Try open-source/AI/real providers, verify uniqueness & Vision, then add top-left logo."""
         candidates: list[tuple[str, Any]] = []
         if self._client is not None:
             candidates.append(
@@ -577,7 +588,21 @@ class GeminiImageService:
         if self._webui_client is not None:
             candidates.append(("opensource_webui", self._webui_client.generate_image))
         if self._cloudflare is not None:
-            candidates.append(("cloudflare_flux", self._cloudflare.generate_image))
+            cf_client = self._cloudflare
+            base_seed = seed if seed is not None else 4200
+
+            async def _cf_try_1(p: str, out: Path) -> Path:
+                return await cf_client.generate_image(prompt=p, output_path=out, seed=base_seed)
+
+            async def _cf_try_2(p: str, out: Path) -> Path:
+                return await cf_client.generate_image(
+                    prompt=f"{p}, candid rustic scene, clean framing",
+                    output_path=out,
+                    seed=base_seed + 137,
+                )
+
+            candidates.append(("cloudflare_flux", _cf_try_1))
+            candidates.append(("cloudflare_flux_retry", _cf_try_2))
         if self._pollinations is not None:
             candidates.append(("pollinations", self._pollinations.generate_image))
         if self._fallback_client is not None:
@@ -596,13 +621,24 @@ class GeminiImageService:
         rejection_reasons: list[str] = []
         for provider_name, fn in candidates:
             try:
-                saved = await fn(prompt=prompt, output_path=output_path) if provider_name not in {
-                    "gemini", "fallback_gateway"
-                } else await fn(prompt, output_path)
+                if provider_name in {
+                    "gemini",
+                    "fallback_gateway",
+                    "cloudflare_flux",
+                    "cloudflare_flux_retry",
+                }:
+                    saved = await fn(prompt, output_path)
+                else:
+                    saved = await fn(prompt=prompt, output_path=output_path)
             except Exception as exc:
                 logger.warning(
                     "Image provider %s unavailable (%s); trying next.", provider_name, exc
                 )
+                continue
+
+            if callable(is_duplicate_fn) and is_duplicate_fn(saved):
+                rejection_reasons.append(f"{provider_name}: duplicate of prior post image")
+                logger.warning("Rejected %s image (duplicate of previous post).", provider_name)
                 continue
 
             ver = await self._verify_candidate(

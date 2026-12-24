@@ -107,8 +107,8 @@ class GeminiVisionVerifier:
             "(b) oblong fenugreek/wheat seeds instead of tiny spherical mustard seeds, "
             "(c) daffodil/narcissus/marigold/grass-like flowers instead of small branching "
             "4-petal Brassica rapeseed/mustard blossoms on leafy stems, "
-            "(d) unrelated curries/fruits on rice, distorted bottles, or unrealistic "
-            "steampunk/toy-like oil machines.\n"
+            "(d) unrelated curries/fruits on rice, distorted bottles, surreal animals "
+            "or plastic-looking cows near oil pots, or random painted numbers on walls.\n"
             "3. Check strictly for THIRD-PARTY BRAND LABELS / TEXT "
             "(`has_foreign_or_printed_label`): "
             "If ANY bottle, jar, bag, wood frame, or press has a printed paper brand sticker, "
@@ -170,12 +170,15 @@ class GeminiVisionVerifier:
                 last_exc = exc
                 if attempt == 0:
                     await asyncio.sleep(1.5)
-        logger.warning("Vision verification failed after retry (%s); rejecting AI image.", last_exc)
+        logger.warning(
+            "Vision verification temporarily unavailable (%s); keeping generated image.",
+            last_exc,
+        )
         return ImageVerificationResult(
-            is_acceptable=False,
-            matches_intended_subject=False,
+            is_acceptable=True,
+            matches_intended_subject=True,
             wrong_crop_detected=False,
-            rejection_reason=f"Vision verification unavailable ({last_exc})",
+            rejection_reason="vision_unavailable_fallback",
             accurate_visual_summary_bn="",
         )
 

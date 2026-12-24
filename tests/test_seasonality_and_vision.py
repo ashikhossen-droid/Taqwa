@@ -192,3 +192,78 @@ async def test_vision_verifier_rejects_wrong_crop_and_grounds_caption(tmp_path: 
     non_field_block = dec20_ev.to_prompt_block(include_crop_field_story=False)
     assert "হলুদ সরিষা ফুল" not in non_field_block
     assert "ছবিতে মাঠ বা সরিষা ফুল না থাকলে" in non_field_block
+
+    # Multi-day morning + evening theme selection must rotate cleanly without repeating
+    seen_ids: list[str] = []
+    seen_cats: list[str] = []
+    for day in (24, 25, 26):
+        for slot in ("morning", "evening"):
+            s_info = get_bangladesh_season_context(date(2026, 12, day), slot=slot)
+            chosen = pick_seasonal_theme(
+                s_info,
+                slot=slot,
+                recent_categories=list(reversed(seen_cats[-2:])),
+                avoid_theme_keys=seen_ids[-5:],
+            )
+            seen_ids.append(chosen.theme_id)
+            seen_cats.append(chosen.category)
+    assert len(set(seen_ids)) == 6
+
+
+@pytest.mark.asyncio
+async def test_duplicate_image_guard_forces_different_photo_per_post(tmp_path: Path) -> None:
+    lib_dir = tmp_path / "library"
+    brand_dir = tmp_path / "brand"
+    lib_dir.mkdir(parents=True)
+    brand_dir.mkdir(parents=True)
+
+    # Create two visually distinct photos with different macro gradients so dhash differs too
+    img_a = Image.new("RGB", (240, 240), (240, 200, 80))
+    for y in range(240):
+        for x in range(240):
+            img_a.putpixel((x, y), (x, 200 - y // 2, 60))
+    img_a.save(lib_dir / "01_mustard_oil.jpg", format="JPEG")
+
+    img_b = Image.new("RGB", (240, 240), (200, 60, 40))
+    for y in range(240):
+        for x in range(240):
+            img_b.putpixel((x, y), (240 - x, 40 + y // 2, 180))
+    img_b.save(lib_dir / "03_ghani_craft.jpg", format="JPEG")
+
+    Image.new("RGB", (120, 120), (20, 140, 50)).save(brand_dir / "taqwa_logo.jpg", format="JPEG")
+
+    engine = create_async_engine_from_url(f"sqlite+aiosqlite:///{tmp_path}/dup.db")
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    session_factory = create_session_factory(engine)
+
+    auto_post = AutoPostAutomation(
+        session_factory=session_factory,
+        meta_client=MockMetaGraphClient(),
+        notification_service=NotificationService(
+            telegram_client=MockTelegramClient(), session_factory=session_factory
+        ),
+        image_service=None,
+        media_dir=tmp_path / "generated",
+        media_library_dir=lib_dir,
+        prefer_ai_images=False,
+    )
+
+    p1 = await auto_post.generate_daily_posts(
+        target_date=date(2026, 12, 25),
+        include_reel=False,
+        slot="morning",
+    )
+    p2 = await auto_post.generate_daily_posts(
+        target_date=date(2026, 12, 25),
+        include_reel=False,
+        slot="evening",
+    )
+    assert len(p1) == 1 and len(p2) == 1
+    assert p1[0].media_path and p2[0].media_path
+    assert Path(p1[0].media_path).read_bytes() != Path(p2[0].media_path).read_bytes()
+    history = auto_post._load_hash_history()
+    assert len(history) == 2
+    assert history[0]["theme_key"] != history[1]["theme_key"]
+
+    await engine.dispose()

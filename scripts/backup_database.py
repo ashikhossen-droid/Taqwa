@@ -43,7 +43,7 @@ def backup_sqlite_database(
     if keep > 0:
         backups = sorted(
             backup_dir.glob(f"{source_db.stem}_*.db"),
-            key=lambda p: p.stat().st_mtime,
+            key=lambda p: (p.stat().st_mtime_ns, p.name),
             reverse=True,
         )
         for stale in backups[keep:]:

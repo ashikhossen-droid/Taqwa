@@ -1,7 +1,9 @@
 """Scheduled Facebook auto-posting with owner approval, retries, and deduplication."""
 
 import asyncio
+import hashlib
 import inspect
+import json
 import logging
 from datetime import UTC, date, datetime, time
 from pathlib import Path
@@ -9,6 +11,7 @@ from typing import Any, Protocol
 from zoneinfo import ZoneInfo
 
 from google import genai
+from PIL import Image
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -18,6 +21,7 @@ from app.services.meta_client import MetaClient
 from app.services.notification_service import NotificationService
 from app.services.owner_preferences import format_owner_instructions_block
 from app.services.seasonal_calendar import (
+    compute_prompt_variation,
     get_bangladesh_season_context,
     pick_seasonal_theme,
 )
@@ -27,6 +31,47 @@ DHAKA_TZ = ZoneInfo("Asia/Dhaka")
 AUTO_PUBLISH_FILE = (
     Path(__file__).resolve().parent.parent.parent / "data" / "auto_publish.txt"
 )
+POSTED_IMAGE_HASHES_FILE = (
+    Path(__file__).resolve().parent.parent.parent / "data" / "posted_image_hashes.json"
+)
+
+
+def compute_image_signature(image_path: Path) -> tuple[str, str]:
+    """Compute (sha256_hex, 64-bit grayscale dhash_hex) for duplicate image detection."""
+    raw = image_path.read_bytes()
+    sha = hashlib.sha256(raw).hexdigest()
+    bits = 0
+    with Image.open(image_path) as src:
+        gray = src.convert("L").resize((9, 8), Image.Resampling.LANCZOS)
+        raw_pixels = (
+            gray.get_flattened_data() if hasattr(gray, "get_flattened_data") else gray.getdata()
+        )
+        px = list(raw_pixels)
+        for row in range(8):
+            row_start = row * 9
+            for col in range(8):
+                bits = (bits << 1) | int(px[row_start + col] > px[row_start + col + 1])
+    return sha, f"{bits:016x}"
+
+
+def _dhash_distance(hex_a: str, hex_b: str) -> int:
+    return (int(hex_a, 16) ^ int(hex_b, 16)).bit_count()
+
+
+def _is_signature_duplicate(
+    cand_sha: str,
+    cand_dhash: str,
+    history: list[dict[str, str]],
+) -> bool:
+    is_flat = cand_dhash == "0" * 16
+    for entry in history:
+        if entry.get("sha256") == cand_sha:
+            return True
+        prev_dhash = str(entry.get("dhash") or "")
+        if not is_flat and len(prev_dhash) == 16 and prev_dhash != "0" * 16:
+            if _dhash_distance(cand_dhash, prev_dhash) <= 6:
+                return True
+    return False
 
 
 def get_auto_publish_enabled(
@@ -467,6 +512,7 @@ class AutoPostAutomation:
         media_dir: Path | None = None,
         media_library_dir: Path | None = None,
         prefer_ai_images: bool = False,
+        hash_store_file: Path | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._meta = meta_client
@@ -476,6 +522,94 @@ class AutoPostAutomation:
         self._media_dir = media_dir or Path("media/generated")
         self._library_dir = media_library_dir
         self._prefer_ai_images = prefer_ai_images
+        self._hash_store_file = hash_store_file or (
+            (media_dir / "posted_image_hashes.json")
+            if media_dir is not None
+            else POSTED_IMAGE_HASHES_FILE
+        )
+
+    def _load_hash_history(self) -> list[dict[str, str]]:
+        if not self._hash_store_file.exists():
+            return []
+        try:
+            data = json.loads(self._hash_store_file.read_text(encoding="utf-8"))
+            if isinstance(data, list):
+                return [x for x in data if isinstance(x, dict)]
+        except Exception:
+            pass
+        return []
+
+    def _record_posted_image(
+        self,
+        image_path: Path,
+        *,
+        theme_key: str,
+        post_key: str,
+        base_image_path: Path | None = None,
+    ) -> None:
+        if not image_path.exists():
+            return
+        try:
+            sha, dhash = compute_image_signature(image_path)
+            base_sha, base_dhash = (
+                compute_image_signature(base_image_path)
+                if base_image_path is not None and base_image_path.exists()
+                else (sha, dhash)
+            )
+        except Exception:
+            return
+        history = self._load_hash_history()
+        history.append(
+            {
+                "sha256": sha,
+                "dhash": dhash,
+                "base_sha256": base_sha,
+                "base_dhash": base_dhash,
+                "theme_key": theme_key,
+                "post_key": post_key,
+                "file": image_path.name,
+            }
+        )
+        history = history[-30:]
+        self._hash_store_file.parent.mkdir(parents=True, exist_ok=True)
+        self._hash_store_file.write_text(
+            json.dumps(history, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+
+    def _is_image_duplicate(self, image_path: Path) -> bool:
+        if not image_path.exists():
+            return False
+        history = self._load_hash_history()
+        if not history:
+            return False
+        try:
+            cand_sha, cand_dhash = compute_image_signature(image_path)
+        except Exception:
+            return False
+        return _is_signature_duplicate(cand_sha, cand_dhash, history)
+
+    def _is_library_candidate_used(self, image_path: Path) -> bool:
+        history = self._load_hash_history()
+        if not history:
+            return False
+        if any(entry.get("theme_key") == image_path.stem for entry in history):
+            return True
+        if self._is_image_duplicate(image_path):
+            return True
+        try:
+            cand_sha, cand_dhash = compute_image_signature(image_path)
+        except Exception:
+            return False
+        return any(entry.get("base_sha256") == cand_sha for entry in history) or (
+            cand_dhash != "0" * 16
+            and any(
+                len(str(entry.get("base_dhash") or "")) == 16
+                and str(entry.get("base_dhash")) != "0" * 16
+                and _dhash_distance(cand_dhash, str(entry.get("base_dhash"))) <= 6
+                for entry in history
+            )
+        )
 
     async def schedule_post(
         self,
@@ -638,21 +772,50 @@ class AutoPostAutomation:
 
         if existing_morning is None:
             slot_index = dhaka_today.toordinal() * 3 + slot_offset
+            async with self._session_factory() as session:
+                recent_meta_rows = (
+                    await session.execute(
+                        select(ScheduledPost.category, ScheduledPost.media_path)
+                        .order_by(ScheduledPost.id.desc())
+                        .limit(8)
+                    )
+                ).all()
+            recent_categories = [str(row[0]) for row in recent_meta_rows if row[0]]
+            hash_history = self._load_hash_history()
+            avoid_theme_keys = [
+                str(entry.get("theme_key") or "")
+                for entry in reversed(hash_history[-5:])
+                if entry.get("theme_key")
+            ]
+
             season_info = get_bangladesh_season_context(dhaka_today, slot=slot)
-            seasonal_theme = pick_seasonal_theme(season_info, slot=slot, topic_hint=topic_hint)
+            seasonal_theme = pick_seasonal_theme(
+                season_info,
+                slot=slot,
+                topic_hint=topic_hint,
+                recent_categories=recent_categories,
+                avoid_theme_keys=avoid_theme_keys,
+            )
             category = seasonal_theme.category
             photo_focus: str | None = (
                 f"{seasonal_theme.story_focus_bn} ({topic_hint})"
                 if topic_hint
                 else seasonal_theme.story_focus_bn
             )
+            varied_prompt, prompt_seed = compute_prompt_variation(
+                seasonal_theme.image_prompt,
+                target_date=dhaka_today,
+                slot=slot,
+            )
             theme_img_prompt = (
-                f"{seasonal_theme.image_prompt}, highlighting {topic_hint[:120]}"
+                f"{varied_prompt}, highlighting {topic_hint[:120]}"
                 if topic_hint
-                else seasonal_theme.image_prompt
+                else varied_prompt
             )
             media_path_str: str | None = None
+            base_media_path: Path | None = None
             verified_visual_summary_bn: str | None = None
+            used_theme_key = seasonal_theme.theme_id or seasonal_theme.library_fallback_key
 
             if self._prefer_ai_images and self._image_service is not None:
                 img_target = self._media_dir / f"{slot}_{date_str}.jpg"
@@ -661,12 +824,18 @@ class AutoPostAutomation:
                         self._image_service, "generate_verified_promo_image", None
                     )
                     if callable(verified_fn):
-                        saved_img, ver_res = await verified_fn(
-                            prompt=theme_img_prompt,
-                            output_path=img_target,
-                            intended_subject_en=seasonal_theme.expected_subject_en,
-                            seasonal_note_bn=seasonal_theme.crop_readiness_note_bn,
-                        )
+                        ver_sig = inspect.signature(verified_fn).parameters
+                        ver_kwargs: dict[str, Any] = {
+                            "prompt": theme_img_prompt,
+                            "output_path": img_target,
+                            "intended_subject_en": seasonal_theme.expected_subject_en,
+                            "seasonal_note_bn": seasonal_theme.crop_readiness_note_bn,
+                        }
+                        if "seed" in ver_sig:
+                            ver_kwargs["seed"] = prompt_seed
+                        if "is_duplicate_fn" in ver_sig:
+                            ver_kwargs["is_duplicate_fn"] = self._is_image_duplicate
+                        saved_img, ver_res = await verified_fn(**ver_kwargs)
                         if ver_res is not None and ver_res.accurate_visual_summary_bn:
                             verified_visual_summary_bn = ver_res.accurate_visual_summary_bn
                     else:
@@ -689,14 +858,19 @@ class AutoPostAutomation:
                     if p.is_file() and p.suffix.lower() in {".jpg", ".jpeg", ".png", ".webp"}
                 )
                 if candidates:
+                    # Strictly prefer an unused library photo so fallback never repeats back-to-back
+                    fresh_lib = [p for p in candidates if not self._is_library_candidate_used(p)]
+                    pool_lib = fresh_lib or candidates
                     chosen = next(
                         (
                             p
-                            for p in candidates
+                            for p in pool_lib
                             if p.stem.startswith(seasonal_theme.library_fallback_key)
                         ),
-                        candidates[slot_index % len(candidates)],
+                        pool_lib[slot_index % len(pool_lib)],
                     )
+                    used_theme_key = chosen.stem
+                    base_media_path = chosen
                     brand_logo = (
                         self._library_dir.parent / "brand" / "taqwa_logo.jpg"
                         if self._library_dir is not None
@@ -801,6 +975,13 @@ class AutoPostAutomation:
                 media_path=media_path_str,
                 owner_approved=owner_auto_approve,
             )
+            if media_path_str:
+                self._record_posted_image(
+                    Path(media_path_str),
+                    theme_key=used_theme_key,
+                    post_key=morning_key,
+                    base_image_path=base_media_path,
+                )
             created_posts.append(morning_post)
 
         if include_reel:
